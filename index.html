@@ -271,6 +271,7 @@
       <div class="hud-tip" id="hud-tip">WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳</div>
 
       <div class="match-pill hidden" id="match-pill">匹配对局</div>
+      <div class="center-tap-pill hidden" id="center-tap-pill">🖱 连点中 0 / 100</div>
 
       <!-- 全服聊天 -->
       <button class="chat-toggle" id="btn-chat" title="全服聊天">💬 <span>全服聊天</span><b id="chat-unread" class="hidden">0</b></button>
@@ -285,7 +286,7 @@
 
       <!-- 管理员入口（特殊点解锁后出现） -->
       <div class="admin-gate hidden" id="admin-gate">
-        <div class="kicker">SPECIAL ACCESS · 管理员入口</div>
+        <div class="kicker" id="admin-gate-kicker">ADMIN ACCESS · 管理员入口</div>
         <div class="admin-gate-row">
           <input id="admin-pass-input" type="password" placeholder="输入管理员密码…" autocomplete="off" />
           <button id="btn-admin-pass">接入</button>
@@ -397,7 +398,7 @@
       <li><b>联机打架 / 匹配</b>：左上角「⚔ 联机打架」进入 1v1（先 3 杀）或 2v2（先 5 杀）匹配，凑齐自动开局，对局中马桶人暂停刷新；击杀对手可夺走其全部能量。</li>
       <li><b>全服聊天 / 大厅</b>：左下角 💬 打开全服聊天；大厅里所有在线玩家互相可见，但不能攻击自己阵营 3 级以下的玩家；右上角 ⚔ 可设置是否和敌人打架（关闭后别人打你无效）。</li>
       <li><b>单机闯关</b>：左上角「🗺 单机闯关」立刻获得 5 分钟 2 倍击杀能量（HUD 显示倒计时），可重复点击刷新时间。</li>
-      <li><b>特殊点 / 管理员</b>：地图左上角（-X / -Z 角落）有发光终端，<b>只有小型音响人</b>能激活：打满 10 下后 30 秒内点任意技能，左上角才会弹出管理员密码输入框（未达成规则时不会出现）。管理员可封号、解封、踢人、查看服务器流量波动、测试泰坦等新角色。</li>
+      <li><b>管理员入口</b>：在游戏画面<b>正中间连续点击 100 次（限 40 秒内完成）</b>，左上角会弹出管理员密码输入框，并限时 40 秒内输入密码；超时自动关闭，可从第 1 下重新计时。管理员可封号、解封、踢人、查看服务器流量波动、测试泰坦等新角色。</li>
     </ul>
     <button class="btn btn-primary" data-close="modal-help">知道了</button>
   </div>

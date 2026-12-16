@@ -2246,7 +2246,6 @@
           hit = true;
         }
       }
-      if (this.hitSpecialPoint()) hit = true;
       this.hitRemoteMelee();
       if (hit) this.shake = Math.max(this.shake, 0.13);
     }
@@ -2255,7 +2254,6 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.skillCd > 0) return;
-      this.tryOpenAdminGate();
       p.skillCd = SKILL_CD;
       AudioFX.skill();
       const radius = 7.5 + p.stage * 0.9;
@@ -3043,7 +3041,7 @@
     const dark = new THREE.MeshStandardMaterial({ color: 0x181d26, roughness: 0.55, metalness: 0.6 });
     const armor = new THREE.MeshStandardMaterial({ color: 0x39424f, roughness: 0.4, metalness: 0.75 });
     const gold = new THREE.MeshStandardMaterial({ color: 0xffc857, roughness: 0.35, metalness: 0.8, emissive: 0x5a3a00, emissiveIntensity: 0.6 });
-    const screenMat = new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: 0.92 });
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0x2a7f96, transparent: true, opacity: 0.8 });
     const cyan = new THREE.MeshBasicMaterial({ color: 0x4fe3ff });
 
     addCyl(g, 1.15, 0.26, 0, 0.13, 0, dark);
@@ -3056,7 +3054,7 @@
     addCyl(g, 0.05, 0.86, 0.55, 2.7, -0.12, gold);
     addSphere(g, 0.13, 0.55, 3.15, -0.12, new THREE.MeshBasicMaterial({ color: 0xff5a5a }));
 
-    const label = makeTextSprite('特殊点 // SPECIAL');
+    const label = makeTextSprite('旧终端 // OFFLINE');
     label.position.set(0, 3.85, 0);
     label.scale.set(4.4, 1.1, 1);
     g.add(label);
@@ -3576,6 +3574,8 @@
     lastChatId: 0, queue: null, adminKey: '', adminTab: 'players',
     chatOpen: false, unread: 0, matchOpen: false,
     hitCd: new Map(), warnAt: 0, trafficTimer: null, pollingChat: false,
+    centerCount: 0, centerFirstAt: 0, centerPillTimer: null,
+    gateExpireAt: 0, gateTimer: null,
 
     start() {
       if (S.mode !== 'online' || !S.token) return;
@@ -3752,6 +3752,38 @@
       toast('单机闯关模式：5 分钟内击杀能量 2×！打马桶人刷起来 😂', 'good');
     },
 
+    /* UI 正中连点：40 秒内点满 100 下 → 出现左上角管理员密码框 */
+    handleCenterTap() {
+      if (S.screen !== 'game' || !S.game) return false;
+      const now = Date.now();
+      if (!this.centerFirstAt || now - this.centerFirstAt > 40000) {
+        this.centerFirstAt = now;
+        this.centerCount = 0;
+      }
+      this.centerCount += 1;
+      const left = Math.max(0, 40 - (now - this.centerFirstAt) / 1000);
+      const pill = $('#center-tap-pill');
+      if (this.centerCount >= 100) {
+        this.centerCount = 0; this.centerFirstAt = 0;
+        if (pill) {
+          pill.textContent = '✅ 100 / 100 · 管理员入口开启';
+          pill.classList.remove('hidden');
+          clearTimeout(this.centerPillTimer);
+          this.centerPillTimer = setTimeout(() => pill.classList.add('hidden'), 1600);
+        }
+        if (typeof unlockAdminGate === 'function') unlockAdminGate();
+        return true;
+      }
+      if (pill) {
+        pill.innerHTML = `🖱 连点中 ${this.centerCount} / 100 · 剩余 <b>${left.toFixed(1)}</b>s`;
+        pill.classList.remove('hidden');
+        clearTimeout(this.centerPillTimer);
+        this.centerPillTimer = setTimeout(() => pill.classList.add('hidden'), 1600);
+      }
+      if (this.centerCount % 20 === 0) { try { AudioFX.ui(); } catch (e) { /* ignore */ } }
+      return false;
+    },
+
     togglePvp() {
       const g = S.game; if (!g) return;
       g.pvpEnabled = !g.pvpEnabled;
@@ -3863,6 +3895,7 @@
       this.adminKey = '';
       try { sessionStorage.removeItem('sk_admin_key'); } catch (e) { /* ignore */ }
       this.closeAdminConsole();
+      clearInterval(this.gateTimer); this.gateTimer = null;
       const gate = $('#admin-gate');
       if (gate) gate.classList.add('hidden');
       toast(msg || '管理员密钥已失效', 'bad');
@@ -3897,7 +3930,7 @@
     }
   };
 
-  /* 特殊点规则达成后才调用：显示左上角管理员密码输入框 */
+  /* UI 正中 40 秒内连点 100 下后才调用：显示左上角管理员密码输入框，限时 40 秒 */
   function unlockAdminGate() {
     const gate = $('#admin-gate');
     if (!gate) return;
@@ -3911,13 +3944,40 @@
       inp.value = saved;
       if (window.innerWidth > 640) setTimeout(() => inp.focus(), 40);
     }
-    toast('管理员入口已开启：在左上角输入管理员密码 🔐', 'good');
+    MP.gateExpireAt = Date.now() + 40000;
+    clearInterval(MP.gateTimer);
+    const kicker = $('#admin-gate-kicker');
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((MP.gateExpireAt - Date.now()) / 1000));
+      if (kicker) kicker.textContent = `ADMIN ACCESS · 管理员入口 · 剩余 ${left}s`;
+      if (left <= 0) {
+        clearInterval(MP.gateTimer); MP.gateTimer = null;
+        if (!gate.classList.contains('hidden')) {
+          gate.classList.add('hidden');
+          toast('管理员入口已超时关闭（限 40 秒）', 'bad');
+        }
+      }
+    };
+    tick();
+    MP.gateTimer = setInterval(tick, 250);
+    toast('管理员入口已开启：40 秒内输入管理员密码 🔐', 'good');
     flashScreen();
   }
 
   function setupMultiplayerUI() {
     try { MP.adminKey = sessionStorage.getItem('sk_admin_key') || ''; } catch (e) { MP.adminKey = ''; }
     const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+
+    // UI 正中间连点 100 次（限 40 秒）→ 管理员入口
+    const gameCanvas = document.getElementById('game-canvas');
+    if (gameCanvas) {
+      gameCanvas.addEventListener('pointerdown', (e) => {
+        if (S.screen !== 'game' || !S.game) return;
+        const dx = e.clientX - window.innerWidth / 2;
+        const dy = e.clientY - window.innerHeight / 2;
+        if (Math.abs(dx) <= 95 && Math.abs(dy) <= 95) MP.handleCenterTap();
+      }, { capture: true });
+    }
 
     on('#btn-mode-lobby', 'click', () => MP.useLobby());
     on('#btn-mode-solo', 'click', () => MP.useSolo());
@@ -3944,6 +4004,7 @@
       try { r = await MP.adminCheck(inp ? inp.value : ''); } catch (e) { r = { ok: false, message: '网络异常，校验失败' }; }
       if (r.ok) {
         if (msg) msg.textContent = '';
+        clearInterval(MP.gateTimer); MP.gateTimer = null;
         const gate = $('#admin-gate'); if (gate) gate.classList.add('hidden');
         MP.openAdminConsole();
         toast('管理员控制台已接入 ⚙', 'good');
@@ -4154,7 +4215,10 @@
     S.game.specialReadyUntil = 0;
     S.game.inMatch = false;
     S.game.match = null;
+    clearInterval(MP.gateTimer); MP.gateTimer = null;
+    MP.centerCount = 0; MP.centerFirstAt = 0; MP.gateExpireAt = 0;
     const gateEl = $('#admin-gate'); if (gateEl) gateEl.classList.add('hidden');
+    const cpEl = $('#center-tap-pill'); if (cpEl) cpEl.classList.add('hidden');
     MP.chatOpen = false;
     const chatPanel = $('#chat-panel'); if (chatPanel) chatPanel.classList.add('hidden');
     S.kicked = false;
