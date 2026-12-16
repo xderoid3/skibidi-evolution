@@ -330,7 +330,7 @@
   function createCameraman(stage = 0, opts = {}) {
     const g = new THREE.Group();
     const refs = {};
-    const s = STAGES[stage] ? STAGES[stage].scale : 0.72;
+    const s = CAMERAMAN_STAGES[stage] ? CAMERAMAN_STAGES[stage].scale : 0.72;
     const lensMat = opts.hostile || stage >= 2 ? M.lensRed : M.lens;
 
     function buildLeg(x, key) {
