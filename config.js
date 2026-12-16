@@ -1,2 +1,2 @@
-// GitHub Pages 静态站点：在线模式统一调用这台存档服务器（两个链接共用同一份存档）
-window.SK_API_BASE = 'https://b6293a42fae4a5.app.lhr.life';
+// 兼容占位：实际 API 地址由同目录 api.json 动态读取（避免 CDN 缓存旧地址）
+window.SK_API_BASE = window.SK_API_BASE || '';

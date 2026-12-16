@@ -173,8 +173,17 @@
   }
 
   /* ==================== 网络 ==================== */
-  // 静态托管（如 GitHub Pages）版本由 /config.js 注入 API_BASE，指向同一台存档服务器
-  const API_BASE = (typeof window.SK_API_BASE === 'string' ? window.SK_API_BASE : '').replace(/\/+$/, '');
+  // 静态托管（如 GitHub Pages）版本：API 地址可由 /config.js 注入，或启动时从 api.json 动态读取（避免 CDN 缓存陈旧地址）
+  let API_BASE = (typeof window.SK_API_BASE === 'string' ? window.SK_API_BASE : '').replace(/\/+$/, '');
+  async function resolveApiBase() {
+    try {
+      const r = await fetch('api.json?_=' + Date.now(), { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && typeof j.base === 'string') API_BASE = j.base.replace(/\/+$/, '');
+      }
+    } catch (e) { /* 同源部署没有 api.json，忽略 */ }
+  }
 
   const Net = {
     async request(path, opts = {}) {
@@ -2578,6 +2587,7 @@
     const modes = $('#boot-modes');
     if (modes) modes.classList.add('hidden');
     bootLog('正在连接存档服务器…', 10, '');
+    await resolveApiBase();
     const ok = await Net.health(5000);
     S.serverOnline = ok;
     const serverEl = $('#boot-server');
