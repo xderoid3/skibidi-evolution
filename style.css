@@ -2141,3 +2141,52 @@ body.touch .hud-tip { display: none; }
 }
 .center-tap-pill b { color: #ffc857; }
 .center-tap-pill.hidden { display: none; }
+
+
+/* ==================== 移动端可点击性修复（HUD 为 pointer-events:none，输入框/面板需显式恢复） ==================== */
+.admin-gate, .chat-panel, .chat-log, .chat-input-row {
+  pointer-events: auto;
+}
+.admin-gate input, .admin-gate button,
+.chat-panel input, .chat-panel button, .chat-log, .chat-toggle {
+  pointer-events: auto;
+}
+#admin-pass-input, #chat-input {
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(255, 200, 87, 0.25);
+}
+/* 避免管理员入口盖住左上角按钮 */
+.mode-bar { position: relative; z-index: 19; }
+
+@media (max-width: 720px) {
+  .hud-top-left { left: 10px; width: min(186px, 41vw); }
+  .id-card { overflow: hidden; }
+  .id-card .stage-chip { display: none; }
+  .hud-top-left .bar { height: 9px; }
+  .hud-top-left .bar span { font-size: 9px; }
+  .hud-top-right { right: 10px; gap: 4px; }
+  .stat-row { gap: 2px; }
+  .stat { min-width: 0; padding: 3px 4px; }
+  .stat b { font-size: 10px; }
+  .stat i { font-size: 7px; }
+  .hud-actions { gap: 3px; flex-wrap: nowrap; }
+  .hud-actions .icon-btn { width: 28px; height: 28px; font-size: 13px; }
+  .icon-btn.quality-btn { min-width: 44px; padding: 0 4px; font-size: 10px; }
+  .mode-bar { gap: 5px; }
+  .mode-btn { padding: 6px 8px; font-size: 11px; }
+  .online-pill { font-size: 9px; padding: 4px 6px; }
+  .admin-gate {
+    top: 164px;
+    left: 10px;
+    width: calc(100vw - 20px);
+    max-width: 340px;
+    padding: 10px 10px;
+  }
+  .admin-gate-row input { font-size: 16px; padding: 10px 10px; }
+  .admin-gate-row button { font-size: 14px; padding: 0 14px; }
+  .chat-input-row input { font-size: 16px; }
+  .admin-gate .kicker { font-size: 9px; }
+  .admin-gate-msg { font-size: 12px; }
+}
