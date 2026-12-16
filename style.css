@@ -1772,3 +1772,53 @@ body.touch .hud-tip { display: none; }
 .bgm-pill .eq i:nth-child(3) { animation-delay: 0.3s; }
 .bgm-pill .eq i:nth-child(4) { animation-delay: 0.45s; }
 @keyframes eqbar { from { height: 3px; } to { height: 11px; } }
+
+/* ==================== 封号遮罩 ==================== */
+.ban-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(520px 360px at 50% 30%, rgba(255, 65, 87, 0.18), transparent 70%),
+    rgba(3, 6, 11, 0.94);
+  backdrop-filter: blur(6px);
+}
+.ban-overlay.hidden { display: none; }
+.ban-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 26px 22px 22px;
+  text-align: center;
+  background: linear-gradient(165deg, rgba(34, 12, 18, 0.97), rgba(7, 10, 16, 0.98));
+  border: 1px solid rgba(255, 65, 87, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 0 60px rgba(255, 65, 87, 0.22), inset 0 0 40px rgba(255, 65, 87, 0.06);
+}
+.ban-card .ban-lock { font-size: 42px; line-height: 1; margin-bottom: 10px; filter: drop-shadow(0 0 12px rgba(255,65,87,.6)); }
+.ban-card h3 { margin: 8px 0 4px; font-size: 22px; letter-spacing: 0.08em; color: #fff; }
+.ban-card .ban-who {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: #ffb3bd;
+  margin-bottom: 16px;
+  letter-spacing: 0.08em;
+}
+.ban-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid rgba(255, 65, 87, 0.22);
+  border-radius: 6px;
+  background: rgba(255, 65, 87, 0.06);
+  text-align: left;
+  font-size: 13px;
+}
+.ban-row span { color: #a07b83; flex: 0 0 auto; }
+.ban-row b { color: #ffe1e5; font-weight: 600; text-align: right; word-break: break-all; }
+.ban-tip { font-size: 11px; line-height: 1.7; color: #8b7a80; margin: 12px 0 18px; text-align: left; }

@@ -370,6 +370,20 @@
 
 <div id="toast-root" class="toast-root"></div>
 
+<!-- ============ 封号遮罩 ============ -->
+<div class="ban-overlay hidden" id="ban-overlay">
+  <div class="ban-card">
+    <div class="ban-lock">⛔</div>
+    <div class="kicker" style="color:#ff8f9c;">ACCOUNT BANNED · 封号通知</div>
+    <h3>账号已被封禁</h3>
+    <div class="ban-who" id="ban-name">--</div>
+    <div class="ban-row"><span>封禁原因</span><b id="ban-reason">--</b></div>
+    <div class="ban-row"><span>解封时间</span><b id="ban-time">--</b></div>
+    <p class="ban-tip">封禁期间无法登录在线模式、无法读写云端存档，也不会出现在排行榜中。到期后自动解封；永久封禁需管理员手动解封。</p>
+    <button class="btn btn-primary btn-block" id="btn-ban-back">返回启动页</button>
+  </div>
+</div>
+
 <script src="vendor/three.min.js"></script>
 <script src="config.js"></script>
 <script src="game.js"></script>

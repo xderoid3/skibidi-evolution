@@ -107,6 +107,7 @@
     saving: false,
     authMode: 'login',
     pendingRole: 'cameraman',
+    banned: false,
     game: null,
     healthBusy: false,
     mode: 'online',            // online | local
@@ -439,6 +440,9 @@
         });
         let data = {};
         try { data = await res.json(); } catch (e) { data = { ok: false, code: 'BAD_RESPONSE', message: '服务器返回异常' }; }
+        if (data && data.code === 'BANNED') {
+          try { showBanScreen(data); } catch (e) { /* ignore */ }
+        }
         return { status: res.status, ...data };
       } finally {
         clearTimeout(timer);
@@ -3058,6 +3062,7 @@
   }
 
   async function saveNow(silent = false) {
+    if (S.banned) return;
     if (!S.game || !S.save) return;
     if (S.mode === 'local') { saveLocalNow(); return; }
     if (S.saving) return;
@@ -3070,6 +3075,8 @@
       if (res.ok) {
         S.save = res.save;
         setSync('ok', `已同步 ${nowText()}`);
+      } else if (res.code === 'BANNED') {
+        setSync('fail', '账号已被封禁');
       } else {
         setSync('fail', res.code === 'ROLE_LOCKED' ? '角色锁定校验失败' : '同步失败');
         if (!silent) toast(res.message || '存档同步失败', 'bad');
@@ -3080,6 +3087,35 @@
     } finally {
       S.saving = false;
     }
+  }
+
+  /* ==================== 封号处理 ==================== */
+  function fmtBanTime(ts) {
+    try {
+      const d = new Date(ts);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    } catch (e) { return '—'; }
+  }
+
+  function showBanScreen(data) {
+    const info = (data && data.ban) || {};
+    const who = (S.account && S.account.name) || (data && data.name) || (S.pendingBanName || '');
+    S.banned = true;
+    S.token = '';
+    try { localStorage.removeItem('sk_token'); } catch (e) { /* ignore */ }
+    if (S.game) S.game.paused = true;
+    Music.stop();
+    const ov = $('#ban-overlay');
+    if (!ov) return;
+    const nameEl = $('#ban-name');
+    const reasonEl = $('#ban-reason');
+    const timeEl = $('#ban-time');
+    if (nameEl) nameEl.textContent = who ? `玩家：${who}` : '该账号已被拦截';
+    if (reasonEl) reasonEl.textContent = info.reason || '违反游戏规则';
+    if (timeEl) timeEl.textContent = info.permanent ? '永久封禁（不可自动解封）' : `封禁至 ${fmtBanTime(info.until)}（到期自动解封）`;
+    ov.classList.remove('hidden');
+    $$('.modal').forEach((m) => m.classList.add('hidden'));
   }
 
   /* ==================== 进入游戏 ==================== */
@@ -3177,6 +3213,10 @@
               setTimeout(() => enterGame(), 260);
               return;
             }
+          } else if (res && res.code === 'BANNED') {
+            S.account = null;
+            S.save = null;
+            return;
           } else if (res && (res.code === 'UNAUTHORIZED' || res.status === 401)) {
             localStorage.removeItem('sk_token');
             S.token = '';
@@ -3254,6 +3294,9 @@
         errEl.textContent = res.message || '登录失败';
         return;
       }
+      S.banned = false;
+      const banOv = $('#ban-overlay');
+      if (banOv) banOv.classList.add('hidden');
       S.mode = 'online';
       S.token = res.token;
       localStorage.setItem('sk_token', S.token);
@@ -3496,6 +3539,12 @@
     });
     $('#btn-quality').addEventListener('click', () => {
       if (S.game) S.game.cycleQuality();
+    });
+    const banBack = $('#btn-ban-back');
+    if (banBack) banBack.addEventListener('click', () => {
+      S.banned = false;
+      localStorage.removeItem('sk_token');
+      location.reload();
     });
 
     $('#btn-reconnect').addEventListener('click', async () => {
