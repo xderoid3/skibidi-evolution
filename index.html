@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#05070d" />
+<title>SKIBIDI EVOLUTION · 监控人进化战争</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070c15'/%3E%3Crect x='14' y='22' width='36' height='22' rx='6' fill='%232a3340'/%3E%3Ccircle cx='32' cy='33' r='8' fill='%234fe3ff'/%3E%3Ccircle cx='32' cy='33' r='3.4' fill='%23071018'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ 启动 / 服务器检测 / 模式选择 ============ -->
+  <section class="screen active" id="screen-boot">
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+    <div class="boot-wrap">
+      <div class="brand">
+        <div class="brand-kicker">SKIBIDI EVOLUTION</div>
+        <h1 class="brand-title">监控人<span>·</span>进化战争</h1>
+        <p class="brand-sub">3D 阵营进化 · 同人泰坦线 · 在线存档 / 本地模式</p>
+      </div>
+      <div class="boot-card">
+        <div class="boot-line"><span class="dot" id="boot-dot"></span><span id="boot-log">正在唤醒监控系统…</span></div>
+        <div class="boot-bar"><i id="boot-bar-fill"></i></div>
+
+        <div class="boot-error hidden" id="boot-error">
+          <strong>无法连接存档服务器</strong>
+          <p>在线模式进不去战场，可以先用本地模式离线玩（存档存在这台设备上）。</p>
+          <button class="btn btn-primary" id="boot-retry">重新连接</button>
+        </div>
+
+        <div class="boot-modes hidden" id="boot-modes">
+          <button class="mode-card online" id="btn-mode-online">
+            <span class="mode-icon">🛰️</span>
+            <span class="mode-info">
+              <b>在线模式</b>
+              <i id="online-sub">连接成功 · 服务器存档与排行榜</i>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="mode-card local" id="btn-mode-local">
+            <span class="mode-icon">💾</span>
+            <span class="mode-info">
+              <b>本地模式</b>
+              <i id="local-sub">无需服务器 · 存档保存在本机</i>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="link-btn local-clear hidden" id="btn-local-clear">清除本地存档</button>
+        </div>
+      </div>
+      <p class="boot-foot">SAVE SERVER · <span id="boot-server">未连接</span></p>
+    </div>
+  </section>
+
+  <!-- ============ 本地模式：昵称 ============ -->
+  <section class="screen" id="screen-local">
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+    <div class="auth-wrap">
+      <div class="panel auth-panel">
+        <div class="panel-head">
+          <div class="kicker">LOCAL MODE // 本地档案</div>
+          <h2>创建本地监控员</h2>
+          <p>不需要服务器，进度保存在这台设备的浏览器里。同一套阵营 / 角色锁定和进化路线，但排行榜只显示本机档案。</p>
+        </div>
+        <label class="field">
+          <span>本地昵称</span>
+          <input id="local-name" maxlength="12" autocomplete="off" placeholder="默认：本地监控员（2-12 位）" />
+        </label>
+        <button class="btn btn-primary btn-block" id="btn-local-start">下一步：选择阵营</button>
+        <button class="btn ghost btn-block" id="local-back">返回模式选择</button>
+        <p class="fine-print">提示：本地存档换浏览器 / 清缓存就没了；想云同步请用在线模式。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 登录 / 注册（在线模式） ============ -->
+  <section class="screen" id="screen-auth">
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+    <div class="auth-wrap">
+      <div class="panel auth-panel">
+        <div class="panel-head">
+          <div class="kicker">ACCESS TERMINAL // 档案终端</div>
+          <h2>登录监控档案</h2>
+          <p>在线模式存档只存在服务器里。换设备登录，接着上次的进化继续。</p>
+        </div>
+        <div class="tabs" id="auth-tabs">
+          <button class="tab active" data-auth-tab="login">登录</button>
+          <button class="tab" data-auth-tab="register">注册</button>
+        </div>
+        <label class="field">
+          <span>昵称</span>
+          <input id="auth-name" maxlength="12" autocomplete="username" placeholder="2-12 位：中文 / 字母 / 数字" />
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="auth-pass" type="password" maxlength="32" autocomplete="current-password" placeholder="4-32 位" />
+        </label>
+        <p class="form-error" id="auth-error"></p>
+        <button class="btn btn-primary btn-block" id="auth-submit">连接档案</button>
+        <div class="server-pill"><span class="dot ok"></span>存档服务器在线 · <span id="auth-server-time">--</span></div>
+        <p class="fine-print">在线模式没有服务器就没有存档，也没有游戏。这是规矩。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 阵营选择 ============ -->
+  <section class="screen" id="screen-faction">
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+    <header class="topbar">
+      <div class="brand-mini">SKIBIDI <b>EVOLUTION</b></div>
+      <div class="player-chip">
+        <span class="bullet"></span><span id="faction-player">--</span>
+        <button class="link-btn" id="faction-logout">退出登录</button>
+      </div>
+    </header>
+    <div class="faction-wrap">
+      <div class="section-head">
+        <div class="kicker">STEP 01 · CHOOSE SIDE</div>
+        <h2>选择你的阵营</h2>
+        <p>阵营决定你的敌人：联盟打马桶人，帝国打监控人。选好就开打。</p>
+      </div>
+      <div class="faction-grid">
+        <button class="faction-card alliance" data-faction="alliance">
+          <div class="faction-emblem">📹</div>
+          <div class="faction-name">联盟</div>
+          <div class="faction-sub">监控人阵营</div>
+          <ul class="faction-list">
+            <li><span>监控人</span><b>可进化</b></li>
+            <li><span>电视人</span><b class="dim">后期添加</b></li>
+            <li><span>音响人</span><b class="dim">后期添加</b></li>
+          </ul>
+          <div class="faction-enemy">敌方单位 <em>小型马桶人</em></div>
+          <span class="faction-cta">进入阵营 <i>→</i></span>
+        </button>
+        <button class="faction-card empire locked" data-faction="empire">
+          <div class="faction-emblem">🚽</div>
+          <div class="faction-name">帝国</div>
+          <div class="faction-sub">马桶人阵营</div>
+          <ul class="faction-list">
+            <li><span>马桶人</span><b class="dim">内容未添加</b></li>
+            <li><span>帝国兵种</span><b class="dim">敬请期待</b></li>
+          </ul>
+          <div class="faction-enemy">敌方单位 <em>小型监控人</em></div>
+          <span class="faction-cta">尚未开放 · 建设中</span>
+          <span class="lock-ribbon">LOCKED</span>
+        </button>
+      </div>
+      <p class="hint">阵营选定后进入角色选择；角色一经确认会写进存档（在线存服务器 / 本地存本机），永久锁定，不能串改。</p>
+    </div>
+  </section>
+
+  <!-- ============ 角色选择 ============ -->
+  <section class="screen" id="screen-role">
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+    <header class="topbar">
+      <div class="brand-mini">SKIBIDI <b>EVOLUTION</b></div>
+      <div class="player-chip"><span class="bullet"></span>联盟 · <span id="role-player">--</span></div>
+    </header>
+    <div class="role-wrap">
+      <div class="role-preview">
+        <canvas id="preview-canvas"></canvas>
+        <div class="preview-tag"><span class="rec"></span> CAM-01 PREVIEW</div>
+        <div class="preview-info">
+          <div class="preview-name" id="preview-name">监控人</div>
+          <div class="preview-note">小型监控人0 → 中型 → 大型 → 泰坦 / 超战损</div>
+        </div>
+      </div>
+      <div class="role-side">
+        <div class="section-head">
+          <div class="kicker">STEP 02 · LOCK YOUR UNIT</div>
+          <h2>选择角色</h2>
+          <p>监控人现在能玩；电视人、音响人后期添加。确认后不可串改。</p>
+        </div>
+        <div class="role-list">
+          <button class="role-card available" data-role="cameraman">
+            <span class="role-icon">📹</span>
+            <span class="role-info"><b>监控人</b><i>可进化 · 五阶段同人线</i></span>
+            <span class="role-arrow">选择 →</span>
+          </button>
+          <button class="role-card locked" data-role="tvman">
+            <span class="role-icon">📺</span>
+            <span class="role-info"><b>电视人</b><i>后期添加</i></span>
+            <span class="lock-badge">未开放</span>
+          </button>
+          <button class="role-card locked" data-role="speakerman">
+            <span class="role-icon">🔊</span>
+            <span class="role-info"><b>音响人</b><i>后期添加</i></span>
+            <span class="lock-badge">未开放</span>
+          </button>
+        </div>
+        <div class="evo-strip">
+          <div class="evo-step"><span>STAGE 0</span><b>小型监控人0</b><i>HP 100 · 伤害 10</i></div>
+          <div class="evo-arrow">→</div>
+          <div class="evo-step"><span>STAGE 1</span><b>中型监控人</b><i>HP 180 · 伤害 18</i></div>
+          <div class="evo-arrow">→</div>
+          <div class="evo-step"><span>STAGE 2</span><b>大型监控人</b><i>HP 320 · 伤害 30</i></div>
+        </div>
+        <div class="evo-strip titan-strip">
+          <div class="evo-step titan"><span>STAGE 3 · 分支</span><b>泰坦监控人3.0 初代</b><i>HP 620 · 伤害 52</i></div>
+          <div class="evo-step titan tv"><span>STAGE 3 · 分支</span><b>泰坦电视2.5</b><i>HP 560 · 伤害 48</i></div>
+          <div class="evo-arrow">→</div>
+          <div class="evo-step titan damaged"><span>STAGE 4 · 终点</span><b>泰坦监控2.5「无力以赴」· 超战损</b><i>HP 980 · 伤害 82</i></div>
+        </div>
+        <p class="hint">同人设定：进化到大型监控人之后，可自行选择「泰坦监控人3.0 初代」或「泰坦电视2.5」；再往上会进化为超战损形态「无力以赴」。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 游戏 ============ -->
+  <section class="screen" id="screen-game">
+    <canvas id="game-canvas"></canvas>
+    <div class="hud" id="hud">
+      <div class="hud-top-left">
+        <div class="id-card">
+          <div class="id-avatar" id="hud-avatar">📹</div>
+          <div class="id-meta">
+            <div class="id-name" id="hud-name">--</div>
+            <div class="id-sub"><span id="hud-faction">联盟</span> · <span id="hud-role">监控人</span></div>
+          </div>
+          <div class="stage-chip" id="hud-stage">小型监控人0</div>
+        </div>
+        <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-text">100 / 100</span></div>
+        <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-text">0 / 180 XP</span></div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="stat-row">
+          <div class="stat"><b id="hud-wave">1</b><i>波次</i></div>
+          <div class="stat"><b id="hud-kills">0</b><i>击杀</i></div>
+          <div class="stat"><b id="hud-time">00:00</b><i>存活</i></div>
+          <div class="stat fps"><b id="hud-fps">60</b><i>FPS</i></div>
+        </div>
+        <div class="hud-actions">
+          <button class="icon-btn quality-btn" id="btn-quality" title="切换画质">高画质</button>
+          <button class="icon-btn" id="btn-leaderboard" title="排行榜">🏆</button>
+          <button class="icon-btn" id="btn-help" title="操作说明">❓</button>
+          <button class="icon-btn" id="btn-sound" title="音效开关">🔊</button>
+        </div>
+        <div class="sync-pill"><span class="dot" id="sync-dot"></span><span id="sync-text">存档同步中…</span></div>
+      </div>
+
+      <div class="hud-tip" id="hud-tip">WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳</div>
+
+      <div id="joystick" class="joystick hidden">
+        <div class="joy-base"><div class="joy-knob" id="joy-knob"></div></div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <button class="action-btn skill" id="btn-skill">
+          <span class="icon">💥</span><span class="label">闪光</span><i class="cd" id="skill-cd"></i>
+        </button>
+        <button class="action-btn attack" id="btn-attack">
+          <span class="icon">👊</span><span class="label">攻击</span>
+        </button>
+      </div>
+
+      <div class="vignette" id="vignette"></div>
+      <div class="flash" id="flash"></div>
+      <div class="toast-wrap" id="toast-wrap"></div>
+
+      <div class="overlay hidden" id="disconnect-overlay">
+        <div class="overlay-card">
+          <div class="kicker">CONNECTION LOST</div>
+          <h3>存档服务器断开了</h3>
+          <p>游戏已暂停。没服务器就没法存档，也没法继续打。</p>
+          <button class="btn btn-primary" id="btn-reconnect">重新连接</button>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="death-overlay">
+        <div class="overlay-card danger">
+          <div class="kicker">SIGNAL LOST</div>
+          <h3 id="death-title">你被马桶人啃了</h3>
+          <p id="death-desc">损失 10% 经验，回到监控基地重整旗鼓。</p>
+          <button class="btn btn-primary" id="btn-respawn">重新接入战场</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<!-- ============ 弹窗 ============ -->
+<div class="modal hidden" id="modal-confirm">
+  <div class="modal-card">
+    <div class="kicker">PERMANENT CHOICE</div>
+    <h3>确认选择「监控人」？</h3>
+    <p>角色选择会写进存档，<b>永久锁定，不能串改</b>。电视人、音响人后期才会开放。</p>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close="modal-confirm">再想想</button>
+      <button class="btn btn-primary" id="btn-confirm-role">锁定并进入战场</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal-branch">
+  <div class="modal-card wide branch-modal">
+    <div class="kicker">TITAN BRANCH · 同人分支选择</div>
+    <h3>选择你的泰坦路线</h3>
+    <p>大型监控人已到瓶颈，接下来只能选一条路——选定后沿这条路进化到终点。</p>
+    <div class="branch-grid">
+      <button class="branch-card monitor" data-branch="monitor">
+        <div class="branch-icon">🤖</div>
+        <div class="branch-name">泰坦监控人3.0 初代</div>
+        <div class="branch-desc">双推进器 · 重装肩甲 · 反应核心 · 臂炮</div>
+        <div class="branch-stats">HP 620 · 伤害 52 · 速度 5.4</div>
+        <span class="branch-cta">选择这条路 →</span>
+      </button>
+      <button class="branch-card tv" data-branch="tv">
+        <div class="branch-icon">📺</div>
+        <div class="branch-name">泰坦电视2.5</div>
+        <div class="branch-desc">CRT 电视头 · 动态干扰屏 · 肩部音响 · 双天线</div>
+        <div class="branch-stats">HP 560 · 伤害 48 · 速度 5.2</div>
+        <span class="branch-cta">选择这条路 →</span>
+      </button>
+    </div>
+    <p class="branch-foot">两条路线的最终终点相同：泰坦监控2.5「无力以赴」· 超战损</p>
+    <button class="btn ghost" data-close="modal-branch">等会儿再选</button>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal-evolve">
+  <div class="modal-card evolve-card">
+    <div class="evolve-burst"></div>
+    <div class="kicker">EVOLUTION COMPLETE</div>
+    <h3 id="evolve-title">进化：中型监控人</h3>
+    <p id="evolve-desc">体型、护甲、镜头全部升级。</p>
+    <div class="evolve-stats" id="evolve-stats"></div>
+    <button class="btn btn-primary" data-close="modal-evolve">继续战斗</button>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal-leaderboard">
+  <div class="modal-card wide">
+    <div class="modal-head">
+      <div>
+        <div class="kicker">GLOBAL RANKING</div>
+        <h3>进化排行榜</h3>
+      </div>
+      <button class="close-btn" data-close="modal-leaderboard">✕</button>
+    </div>
+    <div class="rank-head"><span>排名</span><span>监控员</span><span>阶段</span><span>击杀</span></div>
+    <div class="rank-list" id="rank-list"></div>
+    <p class="rank-foot" id="rank-foot">正在读取服务器排行榜…</p>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal-help">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <div class="kicker">FIELD MANUAL</div>
+        <h3>作战手册</h3>
+      </div>
+      <button class="close-btn" data-close="modal-help">✕</button>
+    </div>
+    <ul class="help-list">
+      <li><b>电脑</b>：WASD / 方向键移动，拖动鼠标转视角，滚轮拉近拉远，J 或空格出拳，K 释放闪光。</li>
+      <li><b>手机</b>：左半屏拖动出现摇杆移动，右半屏拖动转视角，右下角按钮攻击 / 闪光。</li>
+      <li><b>进化（同人线）</b>：小型监控人0 → 中型监控人 → 大型监控人 →（二选一）泰坦监控人3.0 初代 / 泰坦电视2.5 → 泰坦监控2.5「无力以赴」· 超战损（终点）。</li>
+      <li><b>在线模式存档</b>：每 15 秒自动同步服务器；断线会暂停游戏，重连后继续。没有服务器就进不去在线模式。</li>
+      <li><b>本地模式存档</b>：不需要服务器，自动保存在本机浏览器（localStorage），可离线玩；排行榜只显示本机档案。</li>
+      <li><b>画质</b>：右上角「高画质 / 均衡 / 省电」可随时切换，高画质=超清抗锯齿+PCF 软阴影，省电=优先帧率。</li>
+      <li><b>规矩</b>：角色选定永久锁定；联盟的敌人是小型马桶人，帝国的敌人是小型监控人（帝国建设中）。</li>
+    </ul>
+    <button class="btn btn-primary" data-close="modal-help">知道了</button>
+  </div>
+</div>
+
+<div id="toast-root" class="toast-root"></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="config.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
