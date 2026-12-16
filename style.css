@@ -2143,20 +2143,36 @@ body.touch .hud-tip { display: none; }
 .center-tap-pill.hidden { display: none; }
 
 
-/* ==================== 移动端可点击性修复（HUD 为 pointer-events:none，输入框/面板需显式恢复） ==================== */
-.admin-gate, .chat-panel, .chat-log, .chat-input-row {
+/* ==================== 移动端输入法修复 v6.2 ==================== */
+/* 聊天面板与管理员入口已移出 .hud（pointer-events:none 的祖先在部分手机 WebView 里会让输入框聚焦后不弹输入法） */
+.admin-gate, .chat-panel {
   pointer-events: auto;
+  font-family: var(--font);
+  isolation: isolate;
 }
+/* 放在 .hud（z-index:10）之下、canvas 之上：既不继承 pointer-events:none，也不盖住断线/死亡遮罩与 toast */
+.admin-gate { z-index: 9; }
+.chat-panel { z-index: 9; }
+.chat-log, .chat-input-row { pointer-events: auto; }
 .admin-gate input, .admin-gate button,
-.chat-panel input, .chat-panel button, .chat-log, .chat-toggle {
+.chat-panel input, .chat-panel button, .chat-toggle {
   pointer-events: auto;
+  touch-action: manipulation;
 }
 #admin-pass-input, #chat-input {
   -webkit-user-select: text;
   user-select: text;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: text;
   touch-action: manipulation;
   -webkit-tap-highlight-color: rgba(255, 200, 87, 0.25);
 }
+#admin-pass-input:focus, #chat-input:focus {
+  border-color: #ffc857;
+  box-shadow: 0 0 0 2px rgba(255, 200, 87, 0.22);
+}
+.chat-input-row input:focus { border-color: #4fe3ff; box-shadow: 0 0 0 2px rgba(79, 227, 255, 0.2); }
 /* 避免管理员入口盖住左上角按钮 */
 .mode-bar { position: relative; z-index: 19; }
 

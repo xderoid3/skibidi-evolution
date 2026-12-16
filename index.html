@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070d" />
 <title>SKIBIDI EVOLUTION · 监控人进化战争</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070c15'/%3E%3Crect x='14' y='22' width='36' height='22' rx='6' fill='%232a3340'/%3E%3Ccircle cx='32' cy='33' r='8' fill='%234fe3ff'/%3E%3Ccircle cx='32' cy='33' r='3.4' fill='%23071018'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="style.css?v=6.2" />
 </head>
 <body>
 <div id="app">
@@ -273,26 +273,8 @@
       <div class="match-pill hidden" id="match-pill">匹配对局</div>
       <div class="center-tap-pill hidden" id="center-tap-pill">🖱 连点中 0 / 100</div>
 
-      <!-- 全服聊天 -->
+      <!-- 全服聊天开关 -->
       <button class="chat-toggle" id="btn-chat" title="全服聊天">💬 <span>全服聊天</span><b id="chat-unread" class="hidden">0</b></button>
-      <div class="chat-panel hidden" id="chat-panel">
-        <div class="chat-head"><span>💬 全服聊天</span><i id="chat-online">在线 --</i><button id="btn-chat-close">✕</button></div>
-        <div class="chat-log" id="chat-log"></div>
-        <div class="chat-input-row">
-          <input id="chat-input" maxlength="90" placeholder="说点什么…（全服可见）" autocomplete="off" />
-          <button id="btn-chat-send">发送</button>
-        </div>
-      </div>
-
-      <!-- 管理员入口（特殊点解锁后出现） -->
-      <div class="admin-gate hidden" id="admin-gate">
-        <div class="kicker" id="admin-gate-kicker">ADMIN ACCESS · 管理员入口</div>
-        <div class="admin-gate-row">
-          <input id="admin-pass-input" type="password" placeholder="输入管理员密码…" autocomplete="off" />
-          <button id="btn-admin-pass">接入</button>
-        </div>
-        <div class="admin-gate-msg" id="admin-gate-msg"></div>
-      </div>
 
       <div id="joystick" class="joystick hidden">
         <div class="joy-base"><div class="joy-knob" id="joy-knob"></div></div>
@@ -328,6 +310,25 @@
           <button class="btn btn-primary" id="btn-respawn">重新接入战场</button>
         </div>
       </div>
+    </div>
+
+    <!-- 全服聊天面板 / 管理员入口：独立于 .hud（.hud 是 pointer-events:none，部分手机 WebView 下祖先 none 会导致输入框聚焦后不弹输入法） -->
+    <div class="chat-panel hidden" id="chat-panel">
+      <div class="chat-head"><span>💬 全服聊天</span><i id="chat-online">在线 --</i><button id="btn-chat-close">✕</button></div>
+      <div class="chat-log" id="chat-log"></div>
+      <div class="chat-input-row">
+        <input id="chat-input" maxlength="90" placeholder="说点什么…（全服可见）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" inputmode="text" />
+        <button id="btn-chat-send">发送</button>
+      </div>
+    </div>
+
+    <div class="admin-gate hidden" id="admin-gate">
+      <div class="kicker" id="admin-gate-kicker">ADMIN ACCESS · 管理员入口</div>
+      <div class="admin-gate-row">
+        <input id="admin-pass-input" type="password" placeholder="输入管理员密码…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" inputmode="text" />
+        <button id="btn-admin-pass">接入</button>
+      </div>
+      <div class="admin-gate-msg" id="admin-gate-msg"></div>
     </div>
   </section>
 
@@ -500,6 +501,6 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="config.js"></script>
-<script src="game.js"></script>
+<script src="game.js?v=6.2"></script>
 </body>
 </html>

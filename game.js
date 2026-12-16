@@ -3942,7 +3942,8 @@
       let saved = '';
       try { saved = sessionStorage.getItem('sk_admin_key') || ''; } catch (e) { /* ignore */ }
       inp.value = saved;
-      if (window.innerWidth > 640) setTimeout(() => inp.focus(), 40);
+      // 第 100 下点击本身就是用户手势：同步聚焦，让手机直接弹输入法（不再只在桌面自动聚焦）
+      try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) { /* ignore */ } }
     }
     MP.gateExpireAt = Date.now() + 40000;
     clearInterval(MP.gateTimer);
@@ -4017,6 +4018,21 @@
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); const b = $('#btn-admin-pass'); if (b) b.click(); }
     });
+
+    // 手机 WebView 输入法兜底：在真实点击手势里同步 focus()，确保软键盘弹出
+    const armImeInput = (sel) => {
+      const inp = $(sel);
+      if (!inp || inp.dataset.imeArmed) return;
+      inp.dataset.imeArmed = '1';
+      const focusNow = () => {
+        if (document.activeElement === inp) return;
+        try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) { /* ignore */ } }
+        try { const n = String(inp.value || '').length; inp.setSelectionRange(n, n); } catch (e) { /* ignore */ }
+      };
+      ['pointerup', 'touchend', 'click'].forEach((ev) => inp.addEventListener(ev, focusNow, { passive: true }));
+    };
+    armImeInput('#admin-pass-input');
+    armImeInput('#chat-input');
 
     // 管理员控制台
     on('#btn-admin-close', 'click', () => MP.closeAdminConsole());
@@ -4656,6 +4672,8 @@
     });
 
     document.addEventListener('selectstart', (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (S.screen === 'game') e.preventDefault();
     });
   }
