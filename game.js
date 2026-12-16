@@ -7,19 +7,41 @@
   'use strict';
 
   /* ==================== 常量 ==================== */
-  const STAGES = [
-    { name: '小型监控人0', short: '小型0', scale: 0.72, hp: 100, dmg: 10, speed: 4.4, xpNext: 180, radius: 0.42 },
+  // 监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）
+  const CAMERAMAN_STAGES = [
+    { name: '小监控人', short: '小型', scale: 0.72, hp: 100, dmg: 10, speed: 4.4, xpNext: 180, radius: 0.42 },
     { name: '中型监控人', short: '中型', scale: 0.95, hp: 180, dmg: 18, speed: 4.7, xpNext: 560, radius: 0.54 },
     { name: '大型监控人', short: '大型', scale: 1.25, hp: 320, dmg: 30, speed: 5.0, xpNext: 1400, radius: 0.68 },
-    { name: '泰坦监控人3.0 初代', short: '泰坦3.0', scale: 1.82, hp: 620, dmg: 52, speed: 5.4, xpNext: 2800, radius: 0.95 },
-    { name: '泰坦监控2.5「无力以赴」· 超战损', short: '无力以赴', scale: 2.0, hp: 980, dmg: 82, speed: 5.0, xpNext: null, radius: 1.05 }
+    { name: '蜘蛛监控人', short: '蜘蛛', scale: 1.52, hp: 560, dmg: 48, speed: 5.7, xpNext: null, radius: 0.95 }
   ];
-  const STAGE3_TV = { name: '泰坦电视2.5', short: '泰坦电视2.5', scale: 1.78, hp: 560, dmg: 48, speed: 5.2, xpNext: 2600, radius: 0.92 };
-  function stageData(stage, branch) {
-    if ((Number(stage) || 0) === 3 && branch === 'tv') return STAGE3_TV;
-    return STAGES[clamp(Number(stage) || 0, 0, 4)];
+  // 音响人进化线：小型音响人 → 中型音响人 → 大型音响人（终点）
+  const SPEAKERMAN_STAGES = [
+    { name: '小型音响人', short: '小音响', scale: 0.74, hp: 110, dmg: 11, speed: 4.5, xpNext: 180, radius: 0.44 },
+    { name: '中型音响人', short: '中音响', scale: 0.98, hp: 200, dmg: 20, speed: 4.8, xpNext: 600, radius: 0.56 },
+    { name: '大型音响人', short: '大音响', scale: 1.32, hp: 360, dmg: 34, speed: 5.0, xpNext: null, radius: 0.74 }
+  ];
+  // 泰坦线：仅为预告，不在当前可玩进化链里
+  const TITAN_PREVIEW = [
+    { name: '泰坦监控人3.0 初代', tag: '预告' },
+    { name: '泰坦电视2.5', tag: '预告' },
+    { name: '泰坦监控2.5「无力以赴」· 超战损', tag: '预告' }
+  ];
+  function roleStages(role) { return role === 'speakerman' ? SPEAKERMAN_STAGES : CAMERAMAN_STAGES; }
+  function maxStageOf(role) { return roleStages(role).length - 1; }
+  function currentRoleHint() {
+    try {
+      if (S && S.game && S.game.role) return S.game.role;
+      if (S && S.save && S.save.role) return S.save.role;
+      if (S && S.mode === 'local') return 'cameraman';
+    } catch (e) { /* ignore */ }
+    return 'cameraman';
   }
-  function stageName(stage, branch) { return stageData(stage, branch).name; }
+  function stageData(stage, role) {
+    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman') ? role : currentRoleHint();
+    const arr = roleStages(rr);
+    return arr[clamp(Number(stage) || 0, 0, arr.length - 1)];
+  }
+  function stageName(stage, role) { return stageData(stage, role).name; }
   const LOCAL_KEY = 'sk_local_save_v1';
   const QUALITY = {
     high: { label: '高画质', pr: 2, shadow: true, shadowSize: 1024, particles: 1, fogFar: 88, starCount: 600 },
@@ -34,9 +56,10 @@
   const TIPS = [
     'WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳',
     '按 K 释放闪光爆爆，范围眩晕所有马桶人',
-    '经验满自动进化：体型、护甲、伤害一起涨',
-    '死亡掉 10% 经验，但阶段不会掉',
-    '每 15 秒自动把存档写回服务器'
+    '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人',
+    '音响人线：小型 → 中型 → 大型（终点）',
+    '泰坦线只是预告，当前版本不可进化',
+    '死亡掉 10% 经验，但阶段不会掉'
   ];
 
   /* ==================== 小工具 ==================== */
@@ -82,6 +105,7 @@
     screen: 'boot',
     saving: false,
     authMode: 'login',
+    pendingRole: 'cameraman',
     game: null,
     healthBusy: false,
     mode: 'online',            // online | local
@@ -400,6 +424,235 @@
 
     g.scale.setScalar(s);
     g.userData.refs = refs;
+    return g;
+  }
+
+  /* ==================== 音响人 3D 模型（小型 / 中型 / 大型） ==================== */
+  function addSpeakerUnit(parent, radius, depth, x, y, z, matBody, matRing, glow) {
+    // 朝 +z 的圆形喇叭：外圈 + 纸盆 + 防尘帽
+    const body = addCyl(parent, radius, depth, x, y, z, matBody, Math.PI / 2);
+    const ring = new THREE.Mesh(GEO.ringLens, matRing);
+    ring.position.set(x, y, z + depth / 2 + 0.004);
+    ring.scale.set(radius * 2.02, radius * 2.02, radius * 2.02 * 0.5);
+    parent.add(ring);
+    addCyl(parent, radius * 0.62, 0.02, x, y, z + depth / 2 + 0.006, matBody, Math.PI / 2);
+    if (glow) addSphere(parent, radius * 0.34, radius * 0.34, radius * 0.14, x, y, z + depth / 2 + 0.018, glow);
+    return body;
+  }
+
+  function createSpeakerman(stage = 0) {
+    const g = new THREE.Group();
+    const refs = { cones: [] };
+    const accent = stage >= 2 ? M.redLight : M.glowCyan;
+    const spkMat = new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.5, metalness: 0.55 });
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: 0.7, metalness: 0.3 });
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 0.92, 0);
+      addBox(leg, 0.155, 0.42, 0.175, 0, -0.21, 0, M.suit);
+      addBox(leg, 0.13, 0.4, 0.15, 0, -0.61, 0.01, M.suitDark);
+      addBox(leg, 0.165, 0.1, 0.31, 0, -0.84, 0.07, M.suitDark);
+      if (stage >= 1) addBox(leg, 0.17, 0.13, 0.18, 0, -0.31, 0.02, M.darkMetal);
+      if (stage >= 2) addBox(leg, 0.175, 0.06, 0.19, 0, -0.5, 0.02, M.redLight);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.105, 'legL');
+    buildLeg(0.105, 'legR');
+
+    addBox(g, 0.34, 0.2, 0.24, 0, 0.98, 0, M.suit);
+    addBox(g, 0.37, 0.06, 0.26, 0, 1.08, 0, M.suitDark);
+    addBox(g, 0.06, 0.05, 0.02, 0, 1.08, 0.135, M.metal);
+
+    addBox(g, 0.42, 0.48, 0.25, 0, 1.33, 0, M.suit);
+    addBox(g, 0.19, 0.4, 0.02, 0, 1.33, 0.128, M.shirt);
+    const lapelL = addBox(g, 0.1, 0.28, 0.02, -0.115, 1.39, 0.14, M.suitDark);
+    lapelL.rotation.z = 0.16;
+    const lapelR = addBox(g, 0.1, 0.28, 0.02, 0.115, 1.39, 0.14, M.suitDark);
+    lapelR.rotation.z = -0.16;
+    addBox(g, 0.07, 0.05, 0.025, 0, 1.51, 0.145, M.tie);
+    addBox(g, 0.075, 0.28, 0.02, 0, 1.35, 0.145, M.tie);
+
+    function buildArm(x, key) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 1.49, 0);
+      addBox(arm, 0.115, 0.33, 0.13, 0, -0.16, 0, M.suit);
+      addBox(arm, 0.1, 0.3, 0.11, 0, -0.46, 0.01, M.suitDark);
+      addBox(arm, 0.088, 0.13, 0.1, 0, -0.655, 0.01, M.skin);
+      if (stage >= 2) addBox(arm, 0.14, 0.17, 0.145, 0, -0.52, 0.01, M.darkMetal);
+      g.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.29, 'armL');
+    buildArm(0.29, 'armR');
+
+    // 肩部扬声器（中型起）
+    if (stage >= 1) {
+      const sL = new THREE.Group();
+      sL.position.set(-0.31, 1.62, 0.02);
+      sL.rotation.y = -0.25;
+      addBox(sL, 0.2, 0.2, 0.22, 0, 0, 0, spkMat);
+      addSpeakerUnit(sL, 0.085, 0.06, 0, 0, 0.12, coneMat, M.metal, stage >= 2 ? accent : null);
+      g.add(sL);
+      const sR = sL.clone();
+      sR.position.x = 0.31;
+      sR.rotation.y = 0.25;
+      g.add(sR);
+      refs.cones.push(sL, sR);
+    }
+    if (stage >= 2) {
+      // 重装胸甲 + 功放背包
+      addBox(g, 0.5, 0.34, 0.3, 0, 1.36, -0.005, M.darkMetal);
+      addBox(g, 0.3, 0.035, 0.02, 0, 1.45, 0.155, M.redLight);
+      addBox(g, 0.42, 0.4, 0.2, 0, 1.36, -0.24, spkMat);
+      addSpeakerUnit(g, 0.1, 0.05, -0.1, 1.44, -0.35, coneMat, M.metal, accent).rotation.y = Math.PI;
+      addSpeakerUnit(g, 0.1, 0.05, 0.1, 1.44, -0.35, coneMat, M.metal, accent).rotation.y = Math.PI;
+      addCyl(g, 0.012, 0.42, 0.17, 1.72, -0.25, M.metal);
+      addBox(g, 0.035, 0.035, 0.035, 0.17, 1.94, -0.25, M.redLight);
+    }
+
+    addCyl(g, 0.062, 0.1, 0, 1.585, 0, M.skin);
+
+    // 音响头
+    const head = new THREE.Group();
+    head.position.set(0, 1.68, 0);
+    if (stage >= 2) head.scale.setScalar(1.1);
+    g.add(head);
+    refs.head = head;
+    addBox(head, 0.44, 0.36, 0.3, 0, 0.12, 0.0, spkMat);
+    addBox(head, 0.47, 0.045, 0.33, 0, 0.31, 0.0, M.metal);
+    addBox(head, 0.47, 0.045, 0.33, 0, -0.07, 0.0, M.darkMetal);
+    // 主低音单元 + 双高音
+    addSpeakerUnit(head, 0.118, 0.05, 0, 0.07, 0.165, coneMat, M.metal, accent);
+    addSpeakerUnit(head, 0.05, 0.04, -0.14, 0.24, 0.15, coneMat, M.metal, null);
+    addSpeakerUnit(head, 0.05, 0.04, 0.14, 0.24, 0.15, coneMat, M.metal, null);
+    // 两侧木质/金属小把手
+    addBox(head, 0.03, 0.14, 0.12, -0.235, 0.12, 0.0, M.darkMetal);
+    addBox(head, 0.03, 0.14, 0.12, 0.235, 0.12, 0.0, M.darkMetal);
+    // 顶部提手 / 天线
+    addBox(head, 0.2, 0.03, 0.04, 0, 0.35, 0.0, M.metal);
+    if (stage >= 1) {
+      addCyl(head, 0.011, 0.26, -0.12, 0.46, -0.04, M.metal);
+      addBox(head, 0.03, 0.03, 0.03, -0.12, 0.6, -0.04, M.redLight);
+    }
+    if (stage >= 2) {
+      addCyl(head, 0.011, 0.3, 0.12, 0.48, -0.04, M.metal);
+      addBox(head, 0.03, 0.03, 0.03, 0.12, 0.64, -0.04, M.redLight);
+    }
+    // 音浪环（肉眼可见的声波圈）
+    const wave = new THREE.Mesh(GEO.ringLens, new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.0 }));
+    wave.position.set(0, 0.07, 0.24);
+    wave.scale.set(0.34, 0.34, 0.12);
+    head.add(wave);
+    refs.wave = wave;
+
+    g.scale.setScalar((stage === 0 ? 0.74 : stage === 1 ? 0.98 : 1.32));
+    g.userData.refs = refs;
+    g.userData.kind = 'speakerman';
+    return g;
+  }
+
+  /* ==================== 蜘蛛监控人 3D 模型（四条机械蛛腿 + 巨型蓝色主镜头） ==================== */
+  function createSpiderCameraman() {
+    const g = new THREE.Group();
+    const refs = { spiderLegs: [] };
+    const armor = new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 0.42, metalness: 0.75 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: 0x141921, roughness: 0.5, metalness: 0.8 });
+    const edge = new THREE.MeshStandardMaterial({ color: 0x445066, roughness: 0.35, metalness: 0.85 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0a2c3d, emissive: 0x35c9ff, emissiveIntensity: 2.4, roughness: 0.15 });
+    refs.eyeMat = eyeMat;
+
+    // 中枢躯干（悬空蜘蛛身体）
+    const body = new THREE.Group();
+    body.position.y = 1.28;
+    g.add(body);
+    refs.body = body;
+
+    // 躯干核心
+    addBox(body, 0.52, 0.34, 0.56, 0, 0.0, -0.08, armor);
+    addBox(body, 0.6, 0.08, 0.62, 0, 0.19, -0.08, armorDark);
+    addBox(body, 0.44, 0.2, 0.24, 0, -0.02, -0.44, armorDark);
+    addBox(body, 0.16, 0.05, 0.02, -0.2, 0.08, 0.205, M.glowCyan);
+    addBox(body, 0.16, 0.05, 0.02, 0.2, 0.08, 0.205, M.glowCyan);
+
+    // 巨型相机头（正面大镜头）
+    const head = new THREE.Group();
+    head.position.set(0, 0.12, 0.3);
+    body.add(head);
+    refs.head = head;
+    addBox(head, 0.76, 0.56, 0.36, 0, 0.0, 0, armor);
+    addBox(head, 0.82, 0.06, 0.4, 0, 0.3, 0, armorDark);
+    addBox(head, 0.82, 0.06, 0.4, 0, -0.3, 0, armorDark);
+    addBox(head, 0.1, 0.44, 0.36, -0.42, 0.0, 0, armorDark);
+    addBox(head, 0.1, 0.44, 0.36, 0.42, 0.0, 0, armorDark);
+    // 镜头筒 + 发光主镜 + 金属环
+    addCyl(head, 0.24, 0.12, 0, 0.0, 0.2, armorDark, Math.PI / 2);
+    const lensGlow = addCyl(head, 0.175, 0.03, 0, 0.0, 0.275, eyeMat, Math.PI / 2);
+    refs.eyeMesh = lensGlow;
+    addCyl(head, 0.115, 0.02, 0, 0.0, 0.292, new THREE.MeshStandardMaterial({ color: 0x9ff4ff, emissive: 0x9ff4ff, emissiveIntensity: 2.6, roughness: 0.1 }), Math.PI / 2);
+    const ringA = new THREE.Mesh(GEO.ringLens, edge);
+    ringA.position.set(0, 0, 0.262);
+    ringA.scale.set(0.52, 0.52, 0.2);
+    head.add(ringA);
+    // 四角蓝色小灯
+    [[-0.34, 0.22], [0.34, 0.22], [-0.34, -0.22], [0.34, -0.22]].forEach(([lx, ly]) => {
+      addSphere(head, 0.07, 0.07, 0.05, lx, ly, 0.19, M.glowCyan);
+    });
+    // 顶部信号炮 / 天线
+    const top = new THREE.Group();
+    top.position.set(0.1, 0.36, -0.06);
+    top.rotation.x = -0.35;
+    top.rotation.z = -0.15;
+    addCyl(top, 0.055, 0.44, 0, 0.2, 0, armorDark, Math.PI / 2);
+    addCyl(top, 0.04, 0.08, 0, 0.42, 0, edge, Math.PI / 2);
+    addBox(top, 0.1, 0.07, 0.16, 0, 0.06, 0.06, armor);
+    head.add(top);
+    refs.topCannon = top;
+    // 下颌尖刺
+    addCone(body, 0.09, 0.46, 0, -0.36, 0.2, armorDark, Math.PI);
+    addBox(body, 0.3, 0.12, 0.2, 0, -0.25, -0.1, armorDark);
+
+    // 四条机械蛛腿：每条腿 = 根部(旋转y) → 大腿(上扬) → 膝节 → 小腿(下扎到地面) → 尖足
+    const legDefs = [
+      { sx: -1, sz: 0.2, ang: Math.PI / 2 + 0.62, kneeUp: 0.62, len1: 0.95, len2: 1.45 },
+      { sx: 1, sz: 0.2, ang: Math.PI / 2 - 0.62, kneeUp: 0.62, len1: 0.95, len2: 1.45 },
+      { sx: -1, sz: -0.32, ang: Math.PI / 2 + 1.28, kneeUp: 0.5, len1: 1.0, len2: 1.5 },
+      { sx: 1, sz: -0.32, ang: Math.PI / 2 - 1.28, kneeUp: 0.5, len1: 1.0, len2: 1.5 }
+    ];
+    legDefs.forEach((d, i) => {
+      const root = new THREE.Group();
+      root.position.set(d.sx * 0.3, 1.3, d.sz - 0.05);
+      root.rotation.y = d.ang;
+      g.add(root);
+
+      // 髋关节球
+      addSphere(root, 0.2, 0.2, 0.2, 0, 0, 0, armorDark);
+      // 大腿：从髋部沿 +x 斜向上
+      const thigh = new THREE.Group();
+      thigh.rotation.z = d.kneeUp;
+      root.add(thigh);
+      addBox(thigh, d.len1, 0.15, 0.17, d.len1 / 2, 0, 0, armor);
+      addBox(thigh, d.len1 * 0.45, 0.19, 0.2, d.len1 * 0.3, 0.02, 0, armorDark);
+      addBox(thigh, 0.1, 0.07, 0.18, d.len1 * 0.72, 0.07, 0, M.glowCyan);
+      // 膝关节
+      addSphere(thigh, 0.21, 0.21, 0.21, d.len1, 0, 0, armorDark);
+      // 小腿：从膝部朝下外扎地
+      const shin = new THREE.Group();
+      shin.position.set(d.len1, 0, 0);
+      shin.rotation.z = -d.kneeUp - 1.18;
+      thigh.add(shin);
+      addBox(shin, d.len2, 0.12, 0.14, d.len2 / 2, 0, 0, armor);
+      addBox(shin, d.len2 * 0.5, 0.16, 0.17, d.len2 * 0.42, 0, 0, armorDark);
+      addBox(shin, 0.08, 0.05, 0.15, d.len2 * 0.68, 0.06, 0, M.glowCyan);
+      // 尖足
+      const foot = addCone(shin, 0.075, 0.3, d.len2 + 0.12, 0, 0, armorDark, 0, -Math.PI / 2);
+      refs.spiderLegs.push({ root, thigh, shin, baseAng: d.ang, kneeUp: d.kneeUp, phase: i * Math.PI * 0.5, foot });
+    });
+
+    g.scale.setScalar(1.52);
+    g.userData.refs = refs;
+    g.userData.kind = 'spiderCameraman';
     return g;
   }
 
@@ -973,10 +1226,24 @@
       ring2.scale.set(1.05, 1.05, 1.05);
       this.scene.add(ring2);
 
+      this.role = 'cameraman';
       this.group = createCameraman(1);
       this.scene.add(this.group);
       this.inited = true;
       return true;
+    },
+    setRole(role) {
+      if (!this.init()) return;
+      const r = role === 'speakerman' ? 'speakerman' : 'cameraman';
+      if (this.role === r && this.group) return;
+      this.role = r;
+      if (this.group) this.scene.remove(this.group);
+      try {
+        this.group = r === 'speakerman' ? createSpeakerman(1) : createCameraman(1);
+      } catch (e) {
+        this.group = createCameraman(1);
+      }
+      this.scene.add(this.group);
     }
   };
 
@@ -998,6 +1265,7 @@
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.quality = S.quality || 'high';
+      this.role = (S.save && S.save.role === 'speakerman') ? 'speakerman' : 'cameraman';
       this.fps = 60;
       this._fpsFrames = 0;
       this._fpsTime = 0;
@@ -1273,13 +1541,13 @@
     /* ---------- 玩家模型 ---------- */
     buildPlayerModel(stage) {
       const p = this.player;
-      const branch = (S.save && S.save.branch) || p.branch || null;
+      const role = this.role || 'cameraman';
       if (p.group) this.scene.remove(p.group);
+      const st = clamp(stage, 0, maxStageOf(role));
       let g;
-      if (stage === 3 && branch === 'tv') g = createTitanTV();
-      else if (stage === 3) g = createTitanMonitor();
-      else if (stage >= 4) g = createTitanDamaged();
-      else g = createCameraman(stage);
+      if (role === 'speakerman') g = createSpeakerman(st);
+      else if (st >= 3) g = createSpiderCameraman();
+      else g = createCameraman(st);
       g.position.copy(p.pos);
       g.rotation.y = p.yaw;
       g.traverse((o) => {
@@ -1400,8 +1668,9 @@
       p.deaths = Number(s.deaths) || 0;
       p.xp = Number(s.xp) || 0;
       this.wave = 1;
-      p.branch = s.branch || null;
-      const stage = clamp(Number(s.stage) || 0, 0, 4);
+      p.branch = null;
+      this.role = (s.role === 'speakerman') ? 'speakerman' : 'cameraman';
+      const stage = clamp(Number(s.stage) || 0, 0, maxStageOf(this.role));
       this.setStage(stage, true);
       p.hp = p.maxHp;
       this.updateStageUI();
@@ -1409,22 +1678,31 @@
     }
 
     currentBranch() {
-      return (S.save && S.save.branch) || this.player.branch || null;
+      return null; // 泰坦线已改为预告，当前无分支
+    }
+
+    currentRole() {
+      return this.role || (S.save && S.save.role) || 'cameraman';
     }
 
     currentStage() {
-      return stageData(this.player.stage, this.currentBranch());
+      return stageData(this.player.stage, this.currentRole());
+    }
+
+    maxStage() {
+      return maxStageOf(this.currentRole());
     }
 
     setStage(stage, rebuild) {
       const p = this.player;
-      const data = stageData(stage, this.currentBranch());
-      p.stage = stage;
+      const st = clamp(stage, 0, this.maxStage());
+      const data = stageData(st, this.currentRole());
+      p.stage = st;
       p.maxHp = data.hp;
       p.dmg = data.dmg;
       p.speed = data.speed;
       p.radius = data.radius;
-      if (rebuild !== false) this.buildPlayerModel(stage);
+      if (rebuild !== false) this.buildPlayerModel(st);
     }
 
     updateStageUI() {
@@ -1571,18 +1849,37 @@
 
       const refs = p.refs;
       if (refs) {
-        const swing = Math.sin(p.walkT * 9) * (moving ? 0.6 : 0.05);
-        refs.legL.rotation.x = swing;
-        refs.legR.rotation.x = -swing;
-        refs.armL.rotation.x = -swing * 0.9;
-        if (p.punchT <= 0) refs.armR.rotation.x = swing * 0.9;
-        if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.4) * 0.05;
+        if (refs.spiderLegs) {
+          // 蜘蛛监控人：四条蛛腿交错踏步 + 躯干起伏 + 顶炮摆动
+          const amp = moving ? 1 : 0.14;
+          refs.spiderLegs.forEach((l) => {
+            l.root.rotation.y = l.baseAng + Math.sin(p.walkT * 10 + l.phase) * 0.24 * amp;
+            l.thigh.rotation.z = l.kneeUp + Math.sin(p.walkT * 10 + l.phase + 1.6) * 0.1 * amp;
+          });
+          if (refs.body) refs.body.position.y = 1.28 + Math.abs(Math.sin(p.walkT * 10)) * 0.05 * amp;
+          if (refs.topCannon && p.punchT <= 0) refs.topCannon.rotation.x = -0.35 + Math.sin(this.time * 2.2) * 0.08;
+        } else {
+          const swing = Math.sin(p.walkT * 9) * (moving ? 0.6 : 0.05);
+          if (refs.legL) refs.legL.rotation.x = swing;
+          if (refs.legR) refs.legR.rotation.x = -swing;
+          if (refs.armL) refs.armL.rotation.x = -swing * 0.9;
+          if (p.punchT <= 0 && refs.armR) refs.armR.rotation.x = swing * 0.9;
+          if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.4) * 0.05;
+        }
       }
 
       if (p.punchT > 0) {
         p.punchT -= dt;
         const t = 1 - Math.max(0, p.punchT) / 0.3;
-        if (refs) refs.armR.rotation.x = -Math.sin(t * Math.PI) * 1.9;
+        if (refs && refs.armR) refs.armR.rotation.x = -Math.sin(t * Math.PI) * 1.9;
+        if (refs && refs.topCannon) refs.topCannon.rotation.x = -0.35 - Math.sin(t * Math.PI) * 0.45;
+      }
+      // 音响人：出拳时音浪环从主扬声器扩散
+      if (refs && refs.wave) {
+        const spkPulse = p.punchT > 0 ? (1 - Math.max(0, p.punchT) / 0.3) : 0;
+        refs.wave.material.opacity = spkPulse > 0 ? (1 - spkPulse) * 0.85 : 0;
+        const ws = 0.34 + spkPulse * 1.0;
+        refs.wave.scale.set(ws, ws, 0.12);
       }
     }
 
@@ -1724,36 +2021,20 @@
 
     checkEvolve() {
       const p = this.player;
-      if (p.stage >= 4) return;
-      if ((this.branchDefer || 0) > 0) return;
+      if (p.stage >= this.maxStage()) return;
       const cur = this.currentStage();
       const need = cur.xpNext;
       if (!need || p.xp < need) return;
-      if (p.stage === 2) {
-        this.openBranchChoice();
-      } else if (!this.uiPaused && !this.evolving) {
-        this.evolve(null);
-      }
+      if (!this.uiPaused && !this.evolving) this.evolve();
     }
 
-    openBranchChoice() {
-      if (this.evolving) return;
-      this.evolving = true;
-      this.uiPaused = true;
-      AudioFX.ui();
-      showModal('modal-branch');
-    }
-
-    evolve(branch) {
+    evolve() {
       const p = this.player;
-      if (p.stage >= 4 || this.evolving && branch === undefined) return;
+      if (p.stage >= this.maxStage()) return;
+      const role = this.currentRole();
       const cur = this.currentStage();
-      if (p.stage === 2 && branch) {
-        p.branch = branch;
-        if (S.save) S.save.branch = branch;
-      }
       const nextStage = p.stage + 1;
-      const next = stageData(nextStage, this.currentBranch());
+      const next = stageData(nextStage, role);
       p.xp = Math.max(0, p.xp - (cur.xpNext || 0));
       p.stage = nextStage;
       p.maxHp = next.hp;
@@ -1764,29 +2045,32 @@
       this.buildPlayerModel(p.stage);
       this.evolving = true;
       this.uiPaused = true;
-      const titan = p.stage >= 3;
-      const fxScale = titan ? 1.7 : 1;
-      this.ringEffect(p.pos, 0x4fe3ff, 12 * fxScale, 1.1);
+      const isSpider = role === 'cameraman' && p.stage >= 3;
+      const isBig = p.stage >= 2;
+      const fxScale = isSpider ? 1.7 : (isBig ? 1.25 : 1);
+      this.ringEffect(p.pos, role === 'speakerman' ? 0xffc857 : 0x4fe3ff, 12 * fxScale, 1.1);
       this.ringEffect(p.pos, 0xffc857, 8 * fxScale, 0.8);
-      this.ringEffect(p.pos, 0xa970ff, 5 * fxScale, 0.6);
-      this.spawnParticles(new THREE.Vector3(p.pos.x, titan ? 2 : 1, p.pos.z), 0x9ff4ff, Math.round(26 * (QUALITY[this.quality] || QUALITY.high).particles * (titan ? 1.8 : 1)), 6 + (titan ? 3 : 0));
+      this.ringEffect(p.pos, role === 'speakerman' ? 0x4fe3ff : 0xa970ff, 5 * fxScale, 0.6);
+      this.spawnParticles(new THREE.Vector3(p.pos.x, isBig ? 1.6 : 1, p.pos.z), role === 'speakerman' ? 0xffd98a : 0x9ff4ff, Math.round(26 * (QUALITY[this.quality] || QUALITY.high).particles * (isSpider ? 1.8 : 1)), 6 + (isSpider ? 3 : 0));
       flashScreen();
       AudioFX.evolve();
-      this.shake = titan ? 0.45 : 0.3;
+      this.shake = isSpider ? 0.45 : 0.3;
       this.updateStageUI();
       this.updateHUD(true);
 
       const title = $('#evolve-title');
       const desc = $('#evolve-desc');
       const stats = $('#evolve-stats');
-      const DESC = {
-        1: '肩甲、背包、摄像机全部升级。你现在更抗揍，也更疼。',
-        2: '重装形态解除限制：胸甲、红色主镜头、护腕全部上线。',
-        3: this.currentBranch() === 'tv'
-          ? '泰坦电视2.5：CRT 电视头、动态干扰屏、肩部音响与双天线就位。'
-          : '泰坦监控人3.0 初代：双推进器、重装肩甲、反应核心与臂炮全部上线。',
-        4: '泰坦监控2.5「无力以赴」· 超战损：装甲碎裂、线路外露、核心忽明忽暗——但它仍然站得起来。'
+      const DESC_CAM = {
+        1: '中型监控人：肩甲、背包、天线全部升级。更抗揍，也更疼。',
+        2: '大型监控人：重装胸甲、红色主镜头、护腕全部上线。',
+        3: '蜘蛛监控人：四条机械蛛腿、巨型蓝色主镜头、顶部信号炮——监控人线的终点形态。'
       };
+      const DESC_SPK = {
+        1: '中型音响人：肩部双扬声器 + 信号天线，音浪开始成形。',
+        2: '大型音响人：四单元主音响头、双肩扬声器与功放背包全部上线——音响人线的终点形态。'
+      };
+      const DESC = role === 'speakerman' ? DESC_SPK : DESC_CAM;
       if (title) title.textContent = `进化：${next.name}`;
       if (desc) desc.textContent = DESC[p.stage] || '全面升级完成。';
       if (stats) {
@@ -1797,8 +2081,6 @@
           <div class="evolve-stat"><b>+${pct}%</b><i>体型增幅</i></div>
         `;
       }
-      const branchModal = document.getElementById('modal-branch');
-      if (branchModal) branchModal.classList.add('hidden');
       showModal('modal-evolve');
       saveNow(true);
     }
@@ -2059,11 +2341,9 @@
     /* ---------- 相机 ---------- */
     updateCamera(dt) {
       const p = this.player;
-      const titan = p.stage >= 3;
-      const targetY = titan
-        ? (p.stage >= 4 ? 2.45 : 2.25)
-        : p.pos.y + 1.15 + p.stage * 0.18;
-      const zoom = titan ? (p.stage >= 4 ? 1.75 : 1.62) : 1;
+      const spider = this.currentRole() === 'cameraman' && p.stage >= 3;
+      const targetY = spider ? 1.75 : p.pos.y + 1.15 + p.stage * 0.18;
+      const zoom = spider ? 1.62 : 1;
       const dist = this.camDist * zoom;
       const cosP = Math.cos(this.camPitch);
       const offX = Math.sin(this.camYaw) * cosP * dist;
@@ -2371,6 +2651,10 @@
     const refs = p.refs;
     if (!refs) return;
 
+    if (refs.eyeMat) {
+      refs.eyeMat.emissiveIntensity = 2.1 + Math.sin(this.time * 5.2) * 0.5 + Math.random() * 0.25;
+    }
+
     if (refs.tv) {
       refs.tv.t -= dt;
       if (refs.tv.t <= 0) {
@@ -2465,9 +2749,9 @@
     const p = g.player;
     return {
       faction: (S.save && S.save.faction) || 'alliance',
-      role: (S.save && S.save.role) || 'cameraman',
+      role: g.currentRole(),
       stage: p.stage,
-      branch: g.currentBranch(),
+      branch: null,
       xp: Math.floor(p.xp),
       kills: p.kills,
       deaths: p.deaths,
@@ -2533,17 +2817,17 @@
     const name = S.mode === 'local' ? (S.save.name || '本地监控员') : ((S.account && S.account.name) || S.save.name || '监控员');
     $('#hud-name').textContent = name;
     $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
-    $('#hud-role').textContent = ROLE_NAMES[S.save.role] || '监控人';
+    const roleKey = S.game.currentRole();
+    $('#hud-role').textContent = ROLE_NAMES[roleKey] || '监控人';
     const p = S.game.player;
-    const full = stageName(p.stage, S.game.currentBranch());
+    const full = stageName(p.stage, roleKey);
     $('#hud-stage').textContent = full;
     setSync('ok', S.mode === 'local' ? '本地存档已读取' : '存档已读取');
     const tag = S.mode === 'local' ? '本地档案' : '档案';
     toast(`${tag}载入：${full} · 击杀 ${p.kills}`, 'good');
-    if (p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
-    if (p.stage === 3 && S.game.currentBranch() === 'tv') toast('泰坦电视2.5 已上线，屏幕会自动干扰', '');
-    if (p.stage === 3 && S.game.currentBranch() !== 'tv') toast('泰坦监控人3.0 初代 出击', '');
-    if (p.stage >= 4) toast('泰坦监控2.5「无力以赴」· 超战损 —— 还能再打', '');
+    if (roleKey === 'speakerman' && p.stage === 2) toast('大型音响人已就位，音浪准备开轰', '');
+    if (roleKey === 'cameraman' && p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
+    if (roleKey === 'cameraman' && p.stage >= 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
   }
 
   /* ==================== 启动流程 ==================== */
@@ -2575,7 +2859,7 @@
     const localSub = $('#local-sub');
     if (localSub) {
       localSub.textContent = (local && local.role)
-        ? `继续本地档案：${local.name || '本地监控员'} · ${stageName(local.stage, local.branch)}`
+        ? `继续本地档案：${local.name || '本地监控员'} · ${stageName(local.stage, local.role)}`
         : '无需服务器 · 存档保存在本机';
     }
     const clearBtn = $('#btn-local-clear');
@@ -2803,20 +3087,44 @@
     $$('.role-card').forEach((card) => {
       card.addEventListener('click', () => {
         const role = card.dataset.role;
-        if (role !== 'cameraman') {
-          toast(role === 'tvman' ? '电视人后期添加，先别急' : '音响人后期添加，先别急', 'bad');
+        if (role !== 'cameraman' && role !== 'speakerman') {
+          toast('电视人后期添加，先别急', 'bad');
           return;
         }
         AudioFX.ui();
+        S.pendingRole = role;
+        if (role === 'speakerman') {
+          Preview.setRole('speakerman');
+          const pn = $('#preview-name');
+          const pnote = $('#preview-note');
+          if (pn) pn.textContent = '音响人';
+          if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
+          const ct = $('#confirm-title');
+          const cd = $('#confirm-desc');
+          if (ct) ct.textContent = '确认选择「音响人」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。音响人进化线：小型 → 中型 → 大型（终点）。';
+        } else {
+          Preview.setRole('cameraman');
+          const pn = $('#preview-name');
+          const pnote = $('#preview-note');
+          if (pn) pn.textContent = '监控人';
+          if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛监控人';
+          const ct = $('#confirm-title');
+          const cd = $('#confirm-desc');
+          if (ct) ct.textContent = '确认选择「监控人」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）。';
+        }
         showModal('modal-confirm');
       });
     });
 
     $('#btn-confirm-role').addEventListener('click', async () => {
       const btn = $('#btn-confirm-role');
+      const role = (S.pendingRole === 'speakerman') ? 'speakerman' : 'cameraman';
+      const roleName = ROLE_NAMES[role] || '监控人';
       const base = {
         faction: 'alliance',
-        role: 'cameraman',
+        role,
         stage: 0,
         branch: null,
         xp: 0,
@@ -2824,7 +3132,7 @@
         deaths: 0,
         playTime: 0,
         bestWave: 1,
-        hp: 100
+        hp: role === 'speakerman' ? 110 : 100
       };
 
       if (S.mode === 'local') {
@@ -2834,7 +3142,7 @@
         hideModal('modal-confirm');
         Preview.stop();
         enterGame();
-        toast('角色已锁定：监控人（本地存档）。不能串改，这是规矩。', 'good');
+        toast(`角色已锁定：${roleName}（本地存档）。不能串改，这是规矩。`, 'good');
         return;
       }
 
@@ -2850,21 +3158,13 @@
         hideModal('modal-confirm');
         Preview.stop();
         enterGame();
-        toast('角色已锁定：监控人。不能串改，这是规矩。', 'good');
+        toast(`角色已锁定：${roleName}。不能串改，这是规矩。`, 'good');
       } catch (e) {
         toast('网络异常，锁定失败', 'bad');
       } finally {
         btn.disabled = false;
         btn.textContent = '锁定并进入战场';
       }
-    });
-
-    // 泰坦分支选择
-    $$('.branch-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        if (!S.game) return;
-        S.game.evolve(card.dataset.branch);
-      });
     });
 
     // 弹窗关闭
@@ -2929,7 +3229,7 @@
         foot.textContent = '本地模式 · 还没有本地档案';
         return;
       }
-      const full = stageName(save.stage, save.branch);
+      const full = stageName(save.stage, save.role);
       list.innerHTML = `<div class="rank-row me top1">
           <span class="rk">#1</span>
           <span class="nm">📹 ${esc(save.name || '本地监控员')}</span>
@@ -2954,7 +3254,7 @@
         return;
       }
       list.innerHTML = res.top.map((row, i) => {
-        const full = stageName(row.stage, row.branch);
+        const full = stageName(row.stage, row.role);
         const me = S.account && row.name === S.account.name;
         const cls = `rank-row${me ? ' me' : ''}${i === 0 ? ' top1' : i === 1 ? ' top2' : i === 2 ? ' top3' : ''}`;
         const icon = row.faction === 'empire' ? '🚽' : '📹';
@@ -3036,6 +3336,7 @@
     S,
     stageName,
     stageData,
+    models: { createCameraman, createSpeakerman, createSpiderCameraman },
     enterGame,
     saveNow,
     enterLocal,

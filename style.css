@@ -1703,3 +1703,44 @@ body.touch .hud-tip { display: none; }
 .id-card { max-width: min(64vw, 560px); }
 .id-meta { min-width: 74px; }
 .id-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ==================== 角色页：音响人 / 蜘蛛监控人 / 泰坦预告 ==================== */
+#screen-role { overflow-y: auto; }
+.role-side .evo-strip {
+  margin-top: 10px;
+  padding-top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.role-side .evo-strip .evo-step { flex: 1 1 110px; min-width: 104px; padding: 11px 11px; }
+.role-side .evo-strip .evo-step b { font-size: 13px; }
+.evo-label {
+  margin-top: 16px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: #7fa9c4;
+}
+.evo-label.gold { color: #ffc857; }
+.evo-label.dim { color: #5e7387; }
+.evo-step.spider {
+  border-color: rgba(79, 227, 255, 0.65);
+  box-shadow: 0 0 18px rgba(79, 227, 255, 0.14);
+  background: linear-gradient(160deg, rgba(12, 34, 48, 0.85), rgba(6, 12, 20, 0.85));
+}
+.evo-step.spider b { color: #9ff4ff; }
+.evo-step.spk { border-color: rgba(255, 200, 87, 0.32); }
+.evo-step.spk span { color: #ffc857; }
+.evo-step.spk b { color: #ffe0a6; }
+.evo-step.locked-step { opacity: 0.6; filter: grayscale(0.45); }
+.role-card.speaker.available:hover {
+  border-color: #ffc857;
+  box-shadow: 0 0 34px rgba(255, 200, 87, 0.14);
+}
+.role-card.speaker .role-arrow { color: #ffc857; }
+@media (max-width: 900px) {
+  .role-side .evo-strip { display: flex; }
+  .role-side .evo-strip .evo-arrow { transform: none; }
+}

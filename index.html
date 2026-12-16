@@ -169,7 +169,7 @@
         <div class="preview-tag"><span class="rec"></span> CAM-01 PREVIEW</div>
         <div class="preview-info">
           <div class="preview-name" id="preview-name">监控人</div>
-          <div class="preview-note">小型监控人0 → 中型 → 大型 → 泰坦 / 超战损</div>
+          <div class="preview-note" id="preview-note">小监控人 → 中型 → 大型 → 蜘蛛监控人</div>
         </div>
       </div>
       <div class="role-side">
@@ -181,7 +181,12 @@
         <div class="role-list">
           <button class="role-card available" data-role="cameraman">
             <span class="role-icon">📹</span>
-            <span class="role-info"><b>监控人</b><i>可进化 · 五阶段同人线</i></span>
+            <span class="role-info"><b>监控人</b><i>可进化 · 四阶段：小 / 中型 / 大型 / 蜘蛛</i></span>
+            <span class="role-arrow">选择 →</span>
+          </button>
+          <button class="role-card available speaker" data-role="speakerman">
+            <span class="role-icon">🔊</span>
+            <span class="role-info"><b>音响人</b><i>可进化 · 三阶段：小型 / 中型 / 大型</i></span>
             <span class="role-arrow">选择 →</span>
           </button>
           <button class="role-card locked" data-role="tvman">
@@ -189,26 +194,34 @@
             <span class="role-info"><b>电视人</b><i>后期添加</i></span>
             <span class="lock-badge">未开放</span>
           </button>
-          <button class="role-card locked" data-role="speakerman">
-            <span class="role-icon">🔊</span>
-            <span class="role-info"><b>音响人</b><i>后期添加</i></span>
-            <span class="lock-badge">未开放</span>
-          </button>
         </div>
-        <div class="evo-strip">
-          <div class="evo-step"><span>STAGE 0</span><b>小型监控人0</b><i>HP 100 · 伤害 10</i></div>
+
+        <div class="evo-label">监控人 · 可玩进化线</div>
+        <div class="evo-strip cam-strip">
+          <div class="evo-step"><span>STAGE 0</span><b>小监控人</b><i>HP 100 · 伤害 10</i></div>
           <div class="evo-arrow">→</div>
           <div class="evo-step"><span>STAGE 1</span><b>中型监控人</b><i>HP 180 · 伤害 18</i></div>
           <div class="evo-arrow">→</div>
           <div class="evo-step"><span>STAGE 2</span><b>大型监控人</b><i>HP 320 · 伤害 30</i></div>
-        </div>
-        <div class="evo-strip titan-strip">
-          <div class="evo-step titan"><span>STAGE 3 · 分支</span><b>泰坦监控人3.0 初代</b><i>HP 620 · 伤害 52</i></div>
-          <div class="evo-step titan tv"><span>STAGE 3 · 分支</span><b>泰坦电视2.5</b><i>HP 560 · 伤害 48</i></div>
           <div class="evo-arrow">→</div>
-          <div class="evo-step titan damaged"><span>STAGE 4 · 终点</span><b>泰坦监控2.5「无力以赴」· 超战损</b><i>HP 980 · 伤害 82</i></div>
+          <div class="evo-step spider"><span>STAGE 3 · 终点</span><b>蜘蛛监控人</b><i>HP 560 · 伤害 48</i></div>
         </div>
-        <p class="hint">同人设定：进化到大型监控人之后，可自行选择「泰坦监控人3.0 初代」或「泰坦电视2.5」；再往上会进化为超战损形态「无力以赴」。</p>
+
+        <div class="evo-label gold">音响人 · 可玩进化线</div>
+        <div class="evo-strip spk-strip">
+          <div class="evo-step spk"><span>STAGE 0</span><b>小型音响人</b><i>HP 110 · 伤害 11</i></div>
+          <div class="evo-arrow">→</div>
+          <div class="evo-step spk"><span>STAGE 1</span><b>中型音响人</b><i>HP 200 · 伤害 20</i></div>
+          <div class="evo-arrow">→</div>
+          <div class="evo-step spk"><span>STAGE 2 · 终点</span><b>大型音响人</b><i>HP 360 · 伤害 34</i></div>
+        </div>
+
+        <div class="evo-label dim">泰坦线 · 仅预告（后续版本开放，当前不可进化）</div>
+        <div class="evo-strip titan-strip preview-only">
+          <div class="evo-step titan locked-step"><span>预告</span><b>泰坦监控人3.0 初代</b><i>敬请期待</i></div>
+          <div class="evo-step titan tv locked-step"><span>预告</span><b>泰坦电视2.5</b><i>敬请期待</i></div>
+          <div class="evo-step titan damaged locked-step"><span>预告</span><b>泰坦监控2.5「无力以赴」· 超战损</b><i>敬请期待</i></div>
+        </div>
       </div>
     </div>
   </section>
@@ -291,38 +304,12 @@
 <div class="modal hidden" id="modal-confirm">
   <div class="modal-card">
     <div class="kicker">PERMANENT CHOICE</div>
-    <h3>确认选择「监控人」？</h3>
-    <p>角色选择会写进存档，<b>永久锁定，不能串改</b>。电视人、音响人后期才会开放。</p>
+    <h3 id="confirm-title">确认选择「监控人」？</h3>
+    <p id="confirm-desc">角色选择会写进存档，<b>永久锁定，不能串改</b>。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）。</p>
     <div class="modal-actions">
       <button class="btn ghost" data-close="modal-confirm">再想想</button>
       <button class="btn btn-primary" id="btn-confirm-role">锁定并进入战场</button>
     </div>
-  </div>
-</div>
-
-<div class="modal hidden" id="modal-branch">
-  <div class="modal-card wide branch-modal">
-    <div class="kicker">TITAN BRANCH · 同人分支选择</div>
-    <h3>选择你的泰坦路线</h3>
-    <p>大型监控人已到瓶颈，接下来只能选一条路——选定后沿这条路进化到终点。</p>
-    <div class="branch-grid">
-      <button class="branch-card monitor" data-branch="monitor">
-        <div class="branch-icon">🤖</div>
-        <div class="branch-name">泰坦监控人3.0 初代</div>
-        <div class="branch-desc">双推进器 · 重装肩甲 · 反应核心 · 臂炮</div>
-        <div class="branch-stats">HP 620 · 伤害 52 · 速度 5.4</div>
-        <span class="branch-cta">选择这条路 →</span>
-      </button>
-      <button class="branch-card tv" data-branch="tv">
-        <div class="branch-icon">📺</div>
-        <div class="branch-name">泰坦电视2.5</div>
-        <div class="branch-desc">CRT 电视头 · 动态干扰屏 · 肩部音响 · 双天线</div>
-        <div class="branch-stats">HP 560 · 伤害 48 · 速度 5.2</div>
-        <span class="branch-cta">选择这条路 →</span>
-      </button>
-    </div>
-    <p class="branch-foot">两条路线的最终终点相同：泰坦监控2.5「无力以赴」· 超战损</p>
-    <button class="btn ghost" data-close="modal-branch">等会儿再选</button>
   </div>
 </div>
 
@@ -364,11 +351,14 @@
     <ul class="help-list">
       <li><b>电脑</b>：WASD / 方向键移动，拖动鼠标转视角，滚轮拉近拉远，J 或空格出拳，K 释放闪光。</li>
       <li><b>手机</b>：左半屏拖动出现摇杆移动，右半屏拖动转视角，右下角按钮攻击 / 闪光。</li>
-      <li><b>进化（同人线）</b>：小型监控人0 → 中型监控人 → 大型监控人 →（二选一）泰坦监控人3.0 初代 / 泰坦电视2.5 → 泰坦监控2.5「无力以赴」· 超战损（终点）。</li>
+      <li><b>监控人线</b>：小监控人 → 中型监控人 → 大型监控人 → 蜘蛛监控人（终点，四条机械蛛腿 + 巨型蓝色主镜头）。</li>
+      <li><b>音响人线</b>：小型音响人 → 中型音响人 → 大型音响人（终点，四单元主音响头 + 双肩扬声器 + 功放背包）。</li>
+      <li><b>电视人 / 泰坦线</b>：电视人后期添加；泰坦监控人3.0 初代、泰坦电视2.5、泰坦监控2.5「无力以赴」· 超战损仅作预告展示，当前不可进化。</li>
       <li><b>在线模式存档</b>：每 15 秒自动同步服务器；断线会暂停游戏，重连后继续。没有服务器就进不去在线模式。</li>
       <li><b>本地模式存档</b>：不需要服务器，自动保存在本机浏览器（localStorage），可离线玩；排行榜只显示本机档案。</li>
       <li><b>画质</b>：右上角「高画质 / 均衡 / 省电」可随时切换，高画质=超清抗锯齿+PCF 软阴影，省电=优先帧率。</li>
-      <li><b>规矩</b>：角色选定永久锁定；联盟的敌人是小型马桶人，帝国的敌人是小型监控人（帝国建设中）。</li>
+      <li><b>规矩</b>：角色选定永久锁定不可串改；联盟的敌人是小型马桶人，帝国的敌人是小型监控人（帝国建设中）。</li>
+      <li><b>双链接联机</b>：链接①（GitHub Pages）是访问地址，链接②（隧道）是服务器传达/存档后端，两边在线存档互通。</li>
     </ul>
     <button class="btn btn-primary" data-close="modal-help">知道了</button>
   </div>
