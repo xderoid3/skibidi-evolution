@@ -59,7 +59,8 @@
     '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人',
     '音响人线：小型 → 中型 → 大型（终点）',
     '泰坦线只是预告，当前版本不可进化',
-    '死亡掉 10% 经验，但阶段不会掉'
+    '中型马桶人只在中等/大型阶段刷新，击杀 +100 能量',
+    '右上角 🎵 开关《双王》BGM，🔊 是音效总开关'
   ];
 
   /* ==================== 小工具 ==================== */
@@ -190,6 +191,217 @@
     spawn() { this.tone(70, 0.4, 'sine', 0.03, 35); },
     ui() { this.tone(720, 0.05, 'square', 0.018); }
   };
+
+  /* ==================== 背景音乐《双王》 ==================== */
+  function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  const Music = {
+    ctx: null, master: null, dry: null, delay: null, delaySend: null, noiseBuf: null,
+    timer: null, step: 0, nextT: 0, playing: false, bpm: 138, totalSteps: 64,
+    enabled: localStorage.getItem('sk_music') !== '0',
+    title: '双王',
+    init() {
+      const ctx = AudioFX.ctx;
+      if (!ctx || this.ctx === ctx) return;
+      this.ctx = ctx;
+      this.master = ctx.createGain();
+      this.master.gain.value = 0.0001;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -15; comp.knee.value = 18; comp.ratio.value = 5; comp.attack.value = 0.005; comp.release.value = 0.16;
+      this.master.connect(comp); comp.connect(ctx.destination);
+      this.dry = ctx.createGain(); this.dry.gain.value = 1; this.dry.connect(this.master);
+      this.delay = ctx.createDelay(0.8);
+      this.delay.delayTime.value = 0.27;
+      const fb = ctx.createGain(); fb.gain.value = 0.3;
+      this.delaySend = ctx.createGain(); this.delaySend.gain.value = 0.42;
+      this.delaySend.connect(this.delay); this.delay.connect(fb); fb.connect(this.delay); this.delay.connect(this.master);
+      const len = Math.floor(ctx.sampleRate * 1.2);
+      this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const dat = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) dat[i] = Math.random() * 2 - 1;
+    },
+    start() {
+      if (!this.enabled) { updateMusicBtn(); return; }
+      AudioFX.ensure();
+      this.init();
+      if (!this.ctx) return;
+      if (this.playing) { updateMusicBtn(); return; }
+      const ctx = this.ctx;
+      if (ctx.state === 'suspended') ctx.resume();
+      this.playing = true; this.step = 0; this.nextT = ctx.currentTime + 0.12;
+      const t = ctx.currentTime;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setValueAtTime(Math.max(0.0001, this.master.gain.value), t);
+      this.master.gain.linearRampToValueAtTime(0.3, t + 0.5);
+      clearInterval(this.timer);
+      this.timer = setInterval(() => this.tick(), 50);
+      this.tick();
+      updateMusicBtn();
+    },
+    stop() {
+      this.playing = false;
+      if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      if (this.ctx && this.master) {
+        const t = this.ctx.currentTime;
+        this.master.gain.cancelScheduledValues(t);
+        this.master.gain.setTargetAtTime(0.0001, t, 0.08);
+      }
+      updateMusicBtn();
+    },
+    toggle() {
+      this.enabled = !this.enabled;
+      try { localStorage.setItem('sk_music', this.enabled ? '1' : '0'); } catch (e) { /* ignore */ }
+      if (this.enabled) this.start(); else this.stop();
+      return this.enabled;
+    },
+    tick() {
+      if (!this.playing || !this.ctx) return;
+      const ctx = this.ctx;
+      while (this.nextT < ctx.currentTime + 0.15) {
+        if (!AudioFX.muted) this.schedule(this.step, this.nextT);
+        this.nextT += 60 / this.bpm / 4;
+        this.step = (this.step + 1) % this.totalSteps;
+      }
+    },
+    env(g, t, a, d, peak) {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + a);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+    },
+    kick(t) {
+      const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(165, t);
+      o.frequency.exponentialRampToValueAtTime(46, t + 0.12);
+      this.env(g, t, 0.004, 0.22, 0.75);
+      o.connect(g); g.connect(this.dry); o.start(t); o.stop(t + 0.3);
+    },
+    snare(t) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 0.8;
+      const g = ctx.createGain(); this.env(g, t, 0.003, 0.15, 0.3);
+      src.connect(bp); bp.connect(g); g.connect(this.dry); src.start(t); src.stop(t + 0.2);
+      const o = ctx.createOscillator(), g2 = ctx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(195, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+      this.env(g2, t, 0.003, 0.09, 0.18);
+      o.connect(g2); g2.connect(this.dry); o.start(t); o.stop(t + 0.15);
+    },
+    hat(t, open) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7200;
+      const g = ctx.createGain(); this.env(g, t, 0.002, open ? 0.13 : 0.035, open ? 0.1 : 0.07);
+      src.connect(hp); hp.connect(g); g.connect(this.dry); src.start(t); src.stop(t + (open ? 0.2 : 0.08));
+    },
+    cowbell(t, f) {
+      const ctx = this.ctx, g = ctx.createGain();
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.1;
+      this.env(g, t, 0.003, 0.11, 0.11);
+      [1, 1.48].forEach((m) => {
+        const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f * m;
+        o.connect(bp); o.start(t); o.stop(t + 0.16);
+      });
+      bp.connect(g); g.connect(this.dry); g.connect(this.delaySend);
+    },
+    bass(t, f, dur) {
+      const ctx = this.ctx;
+      const saw = ctx.createOscillator(); saw.type = 'sawtooth'; saw.frequency.value = f;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(820, t); lp.frequency.exponentialRampToValueAtTime(240, t + dur);
+      const g = ctx.createGain(); this.env(g, t, 0.008, dur, 0.18);
+      saw.connect(lp); lp.connect(g); g.connect(this.dry); saw.start(t); saw.stop(t + dur + 0.05);
+      const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = f;
+      const gs = ctx.createGain(); this.env(gs, t, 0.008, dur, 0.26);
+      sub.connect(gs); gs.connect(this.dry); sub.start(t); sub.stop(t + dur + 0.05);
+    },
+    pad(t, freqs, dur) {
+      const ctx = this.ctx;
+      freqs.forEach((f) => {
+        [-7, 7].forEach((det) => {
+          const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 640;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.02, t + 0.28);
+          g.gain.setValueAtTime(0.02, t + Math.max(0.3, dur - 0.3));
+          g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.3);
+          o.connect(lp); lp.connect(g); g.connect(this.dry);
+          o.start(t); o.stop(t + dur + 0.4);
+        });
+      });
+    },
+    lead(t, f, dur, type, vol) {
+      const ctx = this.ctx;
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
+      const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = f * 1.005;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2800;
+      const g = ctx.createGain(); this.env(g, t, 0.012, dur, vol);
+      o.connect(lp); o2.connect(lp); lp.connect(g);
+      g.connect(this.dry); g.connect(this.delaySend);
+      o.start(t); o2.start(t); o.stop(t + dur + 0.1); o2.stop(t + dur + 0.1);
+    },
+    boom(t) {
+      const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(62, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.8);
+      this.env(g, t, 0.01, 0.85, 0.42);
+      o.connect(g); g.connect(this.dry); o.start(t); o.stop(t + 1.0);
+    },
+    riser(t) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+      bp.frequency.setValueAtTime(320, t); bp.frequency.exponentialRampToValueAtTime(4200, t + 1.4);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.1, t + 1.35); g.gain.linearRampToValueAtTime(0.0001, t + 1.5);
+      src.connect(bp); bp.connect(g); g.connect(this.dry); src.start(t); src.stop(t + 1.55);
+    },
+    schedule(step, t) {
+      const bar = Math.floor(step / 16), s = step % 16;
+      // 鼓组：四拍底鼓 + 切分，2/4 拍军鼓，8/16 分踩镲
+      if (s === 0 || s === 4 || s === 8 || s === 12 || (bar % 2 === 1 && s === 10)) this.kick(t);
+      if (s === 4 || s === 12) this.snare(t);
+      if (s % 2 === 0) this.hat(t, s % 4 === 2); else if (bar >= 2) this.hat(t, false);
+      // Phonk 牛铃记忆点
+      const CB = { 0: 76, 3: 79, 6: 76, 8: 72, 11: 74, 14: 71 };
+      if (CB[s] !== undefined) this.cowbell(t, mtof(CB[s]));
+      // 滚动 808 低音：A 小调 Am - F - C - G
+      const roots = [33, 29, 36, 31];
+      if ([0, 2, 3, 6, 8, 10, 11, 14].includes(s)) this.bass(t, mtof(roots[bar] + ((s === 6 || s === 14) ? 12 : 0)), 0.15);
+      // 和声铺底 + 循环起点重音 / 末尾上升
+      if (s === 0) {
+        const chords = [[57, 60, 64], [53, 57, 60], [60, 64, 67], [55, 59, 62]];
+        this.pad(t, chords[bar].map(mtof), 1.68);
+      }
+      if (bar === 0 && s === 0) this.boom(t);
+      if (bar === 3 && s === 8) this.riser(t);
+      // 主旋律：前两小节监控蓝王，后两小节音响金王，双王对飙
+      const BLUE = [
+        [[0, 69, 2], [2, 76, 2], [4, 74, 2], [6, 72, 2], [8, 76, 2], [10, 79, 2], [12, 76, 2], [14, 74, 2]],
+        [[0, 72, 2], [2, 76, 2], [4, 72, 2], [6, 69, 2], [8, 67, 2], [10, 69, 2], [12, 64, 4]]
+      ];
+      const GOLD = [
+        [[0, 81, 2], [2, 76, 2], [4, 79, 2], [6, 84, 2], [8, 83, 2], [10, 79, 2], [12, 76, 2], [14, 79, 2]],
+        [[0, 84, 2], [2, 81, 2], [4, 79, 2], [6, 76, 2], [8, 74, 2], [10, 76, 2], [12, 72, 4]]
+      ];
+      const riff = bar < 2 ? BLUE[bar] : GOLD[bar - 2];
+      const hit = riff.find((n) => n[0] === s);
+      if (hit) {
+        const stepDur = 60 / this.bpm / 4;
+        this.lead(t, mtof(hit[1]), hit[2] * stepDur * 0.9, bar < 2 ? 'sawtooth' : 'square', bar < 2 ? 0.075 : 0.062);
+      }
+    }
+  };
+
+  function updateMusicBtn() {
+    const b = $('#btn-music');
+    if (b) {
+      b.textContent = Music.enabled ? '🎵' : '🔕';
+      b.classList.toggle('music-off', !Music.enabled);
+      b.title = Music.enabled ? '背景音乐《双王》开/关' : '背景音乐已关';
+    }
+    const pill = $('#bgm-pill');
+    if (pill) pill.classList.toggle('playing', !!(Music.enabled && Music.playing));
+  }
 
   function updateSoundBtn() {
     const b = $('#btn-sound');
@@ -717,6 +929,45 @@
 
     g.scale.setScalar(0.84);
     g.userData.refs = refs;
+    return g;
+  }
+
+  /* ---------- 中型马桶人：重装装甲版（击杀 +100 能量） ---------- */
+  function createToiletMedium() {
+    const g = createToilet();
+    const refs = g.userData.refs || {};
+    // 底座与裙甲
+    addBox(g, 0.7, 0.1, 0.36, 0, 0.2, 0.0, M.titanDark);
+    addBox(g, 0.66, 0.3, 0.07, 0, 0.46, 0.275, M.titanArmor);
+    addBox(g, 0.4, 0.06, 0.03, 0, 0.56, 0.315, M.coreRed);
+    addBox(g, 0.14, 0.18, 0.05, -0.24, 0.45, 0.29, M.titanWhite);
+    addBox(g, 0.14, 0.18, 0.05, 0.24, 0.45, 0.29, M.titanWhite);
+    // 水箱重甲 + 侧挂装甲板
+    addBox(g, 0.62, 0.14, 0.28, 0, 1.18, -0.28, M.titanArmor);
+    addBox(g, 0.09, 0.34, 0.34, -0.285, 0.95, -0.24, M.titanWhite);
+    addBox(g, 0.09, 0.34, 0.34, 0.285, 0.95, -0.24, M.titanWhite);
+    addBox(g, 0.68, 0.05, 0.36, 0, 1.33, -0.26, M.titanDark);
+    // 双排气管（带红色喷口）
+    [-0.32, 0.32].forEach((x) => {
+      const pipe = addCyl(g, 0.055, 0.44, x, 1.5, -0.36, M.darkMetal);
+      pipe.rotation.x = 0.12;
+      addCyl(g, 0.075, 0.07, x, 1.74, -0.385, M.redLight, 0.12);
+    });
+    // 重装头盔 + 红色护目扫描条
+    addSphere(g, 0.5, 0.26, 0.56, 0, 1.56, 0.0, M.titanDark);
+    addBox(g, 0.42, 0.06, 0.4, 0, 1.62, 0.02, M.titanArmor);
+    addBox(g, 0.34, 0.035, 0.04, 0, 1.34, 0.245, M.redLight);
+    addBox(g, 0.5, 0.04, 0.04, 0, 1.49, 0.25, M.titanGold);
+    // 坦克顶部警示灯
+    addBox(g, 0.1, 0.1, 0.1, 0, 1.3, -0.42, M.redLight);
+    // 肩侧尖刺
+    [-0.48, 0.48].forEach((x) => {
+      const sp = addCone(g, 0.09, 0.34, x, 1.02, -0.12, M.titanWhite, 0, x < 0 ? 0.7 : -0.7);
+      sp.rotation.x = -0.2;
+    });
+    g.userData.refs = refs;
+    g.userData.kind = 'toiletMedium';
+    g.scale.setScalar(1.34);
     return g;
   }
 
@@ -1290,7 +1541,7 @@
       this.enemies = [];
       this.effects = [];
       this.particles = [];
-      this.pool = { toilet: [], cameraman: [] };
+      this.pool = { toilet: [], toiletM: [], cameraman: [] };
       this.poolLimit = 10;
 
       this.player = {
@@ -2007,9 +2258,18 @@
       const p = this.player;
       p.kills += 1;
       p.hp = Math.min(p.maxHp, p.hp + 3);
-      this.addXp(14 + this.wave * 2);
-      this.ringEffect(e.group.position, e.kind === 'toilet' ? 0xff4157 : 0x4fe3ff, 4.5, 0.5);
-      this.spawnParticles(new THREE.Vector3(e.group.position.x, 0.7, e.group.position.z), 0xffb3bd, 12, 4);
+      const gain = e.medium ? 100 : (14 + this.wave * 2);
+      this.addXp(gain);
+      if (e.medium) {
+        this.ringEffect(e.group.position, 0xffc857, 8.5, 0.8);
+        this.ringEffect(e.group.position, 0xff5646, 5.5, 0.6);
+        this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.1, e.group.position.z), 0xffd98a, 30, 6);
+        this.shake = Math.max(this.shake, 0.25);
+        toast('击杀中型马桶人 · 能量 +100', 'good');
+      } else {
+        this.ringEffect(e.group.position, e.kind === 'toilet' ? 0xff4157 : 0x4fe3ff, 4.5, 0.5);
+        this.spawnParticles(new THREE.Vector3(e.group.position.x, 0.7, e.group.position.z), 0xffb3bd, 12, 4);
+      }
       AudioFX.die();
       this.updateHUD(true);
     }
@@ -2090,6 +2350,19 @@
       const p = this.player;
       const faction = (S.save && S.save.faction) || 'alliance';
       const kind = faction === 'empire' ? 'cameraman' : 'toilet';
+      const pStage = p.stage || 0;
+
+      // 中型马桶人：只在中型 / 大型（含蜘蛛）阶段刷新
+      let isMedium = false;
+      if (kind === 'toilet' && pStage >= 1 && !initial) {
+        let medAlive = 0;
+        for (let i = 0; i < this.enemies.length; i++) {
+          const en = this.enemies[i];
+          if (!en.dying && en.medium) medAlive += 1;
+        }
+        const medCap = Math.min(2 + Math.floor(this.wave / 3), 5);
+        if (medAlive < medCap && Math.random() < 0.42) isMedium = true;
+      }
 
       let x = 0;
       let z = 0;
@@ -2101,40 +2374,49 @@
         if (!this.pointBlocked(x, z, 1.1)) break;
       }
 
-      const pool = this.pool[kind] || (this.pool[kind] = []);
+      const bucket = kind + (isMedium ? 'M' : '');
+      const pool = this.pool[bucket] || (this.pool[bucket] = []);
       let group = pool.pop();
       if (!group) {
         if (kind === 'toilet') {
-          group = createToilet();
+          group = isMedium ? createToiletMedium() : createToilet();
         } else {
           group = createCameraman(0, { hostile: true });
           group.scale.multiplyScalar(0.62);
         }
         const blob = new THREE.Mesh(GEO.circle, M.blob);
         blob.rotation.x = -Math.PI / 2;
-        blob.scale.set(0.85, 0.85, 0.85);
+        const bs = isMedium ? 1.25 : 0.85;
+        blob.scale.set(bs, bs, bs);
         blob.position.y = 0.02;
         group.add(blob);
       }
       group.position.set(x, 0, z);
       group.rotation.set(0, Math.random() * Math.PI * 2, 0);
-      group.scale.setScalar(kind === 'toilet' ? 0.84 : 0.62);
+      group.scale.setScalar(kind === 'toilet' ? (isMedium ? 1.34 : 0.84) : 0.62);
       group.visible = true;
       const refs = group.userData.refs || {};
       if (refs.head) refs.head.rotation.set(0, 0, 0);
       if (refs.mouth) refs.mouth.scale.set(1, 1, 1);
 
       this.scene.add(group);
-      const pStage = p.stage || 0;
-      const hp = Math.round(32 + this.wave * 4 + pStage * 18);
+      const hp = isMedium
+        ? Math.round((32 + this.wave * 4 + pStage * 18) * 4.2 + 60)
+        : Math.round(32 + this.wave * 4 + pStage * 18);
+      const dmg = isMedium
+        ? +(9 + this.wave * 0.9 + pStage * 2.2).toFixed(1)
+        : +(6 + this.wave * 0.7 + pStage * 1.7).toFixed(1);
       this.enemies.push({
         group,
         kind,
+        bucket,
+        medium: isMedium,
+        xp: isMedium ? 100 : null,
         hp,
         maxHp: hp,
-        speed: Math.min(3.6 + pStage * 0.12, 4.4),
-        dmg: +(6 + this.wave * 0.7 + pStage * 1.7).toFixed(1),
-        radius: 0.48,
+        speed: Math.min((isMedium ? 2.9 : 3.6) + pStage * 0.12, 4.4),
+        dmg,
+        radius: isMedium ? 0.74 : 0.48,
         attackCd: 1 + Math.random(),
         stun: 0,
         dying: false,
@@ -2146,7 +2428,7 @@
         refs
       });
 
-      this.ringEffect(new THREE.Vector3(x, 0, z), kind === 'toilet' ? 0x8a2c3a : 0x2b7f95, 2.2, 0.55);
+      this.ringEffect(new THREE.Vector3(x, 0, z), isMedium ? 0xffa53d : (kind === 'toilet' ? 0x8a2c3a : 0x2b7f95), isMedium ? 3.4 : 2.2, isMedium ? 0.8 : 0.55);
       if (!initial) AudioFX.spawn();
     }
 
@@ -2178,7 +2460,7 @@
           if (e.dieT <= 0) {
             this.scene.remove(g);
             g.rotation.set(0, 0, 0);
-            const pool = this.pool[e.kind] || (this.pool[e.kind] = []);
+            const pool = this.pool[e.bucket || e.kind] || (this.pool[e.bucket || e.kind] = []);
             if (pool.length < this.poolLimit) pool.push(g);
             this.enemies.splice(i, 1);
           }
@@ -2447,7 +2729,7 @@
       const curStage = this.currentStage();
       const xpNext = curStage.xpNext;
       if (xpBar) xpBar.style.width = xpNext ? `${clamp((p.xp / xpNext) * 100, 0, 100)}%` : '100%';
-      if (xpText) xpText.textContent = xpNext ? `${Math.floor(p.xp)} / ${xpNext} XP` : 'MAX 完全体';
+      if (xpText) xpText.textContent = xpNext ? `${Math.floor(p.xp)} / ${xpNext} 能量` : 'MAX 完全体';
 
       const waveEl = $('#hud-wave');
       const killsEl = $('#hud-kills');
@@ -2725,6 +3007,7 @@
     const el = document.getElementById(`screen-${name}`);
     if (el) el.classList.add('active');
     S.screen = name;
+    if (name !== 'game') Music.stop();
     if (name !== 'role') Preview.stop();
     if (name === 'game' && S.game) setTimeout(() => S.game.resize(), 30);
     window.scrollTo(0, 0);
@@ -2814,6 +3097,7 @@
     S.game.applySave(S.save);
     showScreen('game');
     S.game.start();
+    Music.start();
     const name = S.mode === 'local' ? (S.save.name || '本地监控员') : ((S.account && S.account.name) || S.save.name || '监控员');
     $('#hud-name').textContent = name;
     $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
@@ -3187,7 +3471,28 @@
       AudioFX.muted = !AudioFX.muted;
       localStorage.setItem('sk_mute', AudioFX.muted ? '1' : '0');
       updateSoundBtn();
-      if (!AudioFX.muted) AudioFX.ui();
+      if (!AudioFX.muted) {
+        AudioFX.ui();
+        if (S.screen === 'game' && Music.enabled) Music.start();
+      }
+    });
+    $('#btn-music').addEventListener('click', () => {
+      const on = Music.toggle();
+      if (on) {
+        AudioFX.ui();
+        if (S.screen === 'game') Music.start();
+        toast('♫ 《双王》BGM 已开启', 'good');
+      } else {
+        toast('♫ 《双王》BGM 已关闭', 'info');
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (Music.playing) { Music._resume = true; Music.stop(); }
+      } else if (S.screen === 'game' && Music.enabled && !AudioFX.muted) {
+        Music._resume = false;
+        Music.start();
+      }
     });
     $('#btn-quality').addEventListener('click', () => {
       if (S.game) S.game.cycleQuality();
@@ -3305,6 +3610,7 @@
       document.body.classList.add('touch');
     }
     updateSoundBtn();
+    updateMusicBtn();
     bindScreens();
     startWatchdog();
 
@@ -3336,7 +3642,8 @@
     S,
     stageName,
     stageData,
-    models: { createCameraman, createSpeakerman, createSpiderCameraman },
+    models: { createCameraman, createSpeakerman, createSpiderCameraman, createToilet, createToiletMedium },
+    music: Music,
     enterGame,
     saveNow,
     enterLocal,

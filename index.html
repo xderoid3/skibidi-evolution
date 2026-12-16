@@ -240,7 +240,7 @@
           <div class="stage-chip" id="hud-stage">小型监控人0</div>
         </div>
         <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-text">100 / 100</span></div>
-        <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-text">0 / 180 XP</span></div>
+        <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-text">0 / 180 能量</span></div>
       </div>
 
       <div class="hud-top-right">
@@ -254,9 +254,11 @@
           <button class="icon-btn quality-btn" id="btn-quality" title="切换画质">高画质</button>
           <button class="icon-btn" id="btn-leaderboard" title="排行榜">🏆</button>
           <button class="icon-btn" id="btn-help" title="操作说明">❓</button>
+          <button class="icon-btn" id="btn-music" title="背景音乐《双王》开/关">🎵</button>
           <button class="icon-btn" id="btn-sound" title="音效开关">🔊</button>
         </div>
         <div class="sync-pill"><span class="dot" id="sync-dot"></span><span id="sync-text">存档同步中…</span></div>
+        <div class="bgm-pill" id="bgm-pill"><span class="eq"><i></i><i></i><i></i><i></i></span>♫ 《双王》BGM</div>
       </div>
 
       <div class="hud-tip" id="hud-tip">WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳</div>
@@ -358,6 +360,8 @@
       <li><b>本地模式存档</b>：不需要服务器，自动保存在本机浏览器（localStorage），可离线玩；排行榜只显示本机档案。</li>
       <li><b>画质</b>：右上角「高画质 / 均衡 / 省电」可随时切换，高画质=超清抗锯齿+PCF 软阴影，省电=优先帧率。</li>
       <li><b>规矩</b>：角色选定永久锁定不可串改；联盟的敌人是小型马桶人，帝国的敌人是小型监控人（帝国建设中）。</li>
+      <li><b>敌人 · 中型马桶人</b>：玩家达到中型 / 大型（含蜘蛛监控人）阶段后才会刷新，重装装甲马桶；击杀一次固定 <b>+100 能量</b>。</li>
+      <li><b>音乐</b>：《双王》BGM 进入战场自动循环播放，点右上角 🎵 可开关；🔊 是全部声音的总开关。</li>
       <li><b>双链接联机</b>：链接①（GitHub Pages）是访问地址，链接②（隧道）是服务器传达/存档后端，两边在线存档互通。</li>
     </ul>
     <button class="btn btn-primary" data-close="modal-help">知道了</button>
