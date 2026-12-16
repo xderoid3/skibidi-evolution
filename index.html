@@ -241,6 +241,12 @@
         </div>
         <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-text">100 / 100</span></div>
         <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-text">0 / 180 能量</span></div>
+        <div class="mode-bar">
+          <button class="mode-btn" id="btn-mode-lobby">⚔ 联机打架</button>
+          <button class="mode-btn solo" id="btn-mode-solo">🗺 单机闯关</button>
+          <span class="online-pill">🌐 <b id="online-count">--</b> 在线</span>
+          <span class="buff-pill hidden" id="buff-pill">⚡ 2×能量 05:00</span>
+        </div>
       </div>
 
       <div class="hud-top-right">
@@ -254,6 +260,7 @@
           <button class="icon-btn quality-btn" id="btn-quality" title="切换画质">高画质</button>
           <button class="icon-btn" id="btn-leaderboard" title="排行榜">🏆</button>
           <button class="icon-btn" id="btn-help" title="操作说明">❓</button>
+          <button class="icon-btn" id="btn-pvp" title="是否和敌人玩家打架">⚔</button>
           <button class="icon-btn" id="btn-music" title="背景音乐《双王》开/关">🎵</button>
           <button class="icon-btn" id="btn-sound" title="音效开关">🔊</button>
         </div>
@@ -262,6 +269,29 @@
       </div>
 
       <div class="hud-tip" id="hud-tip">WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳</div>
+
+      <div class="match-pill hidden" id="match-pill">匹配对局</div>
+
+      <!-- 全服聊天 -->
+      <button class="chat-toggle" id="btn-chat" title="全服聊天">💬 <span>全服聊天</span><b id="chat-unread" class="hidden">0</b></button>
+      <div class="chat-panel hidden" id="chat-panel">
+        <div class="chat-head"><span>💬 全服聊天</span><i id="chat-online">在线 --</i><button id="btn-chat-close">✕</button></div>
+        <div class="chat-log" id="chat-log"></div>
+        <div class="chat-input-row">
+          <input id="chat-input" maxlength="90" placeholder="说点什么…（全服可见）" autocomplete="off" />
+          <button id="btn-chat-send">发送</button>
+        </div>
+      </div>
+
+      <!-- 管理员入口（特殊点解锁后出现） -->
+      <div class="admin-gate hidden" id="admin-gate">
+        <div class="kicker">SPECIAL ACCESS · 管理员入口</div>
+        <div class="admin-gate-row">
+          <input id="admin-pass-input" type="password" placeholder="输入管理员密码…" autocomplete="off" />
+          <button id="btn-admin-pass">接入</button>
+        </div>
+        <div class="admin-gate-msg" id="admin-gate-msg"></div>
+      </div>
 
       <div id="joystick" class="joystick hidden">
         <div class="joy-base"><div class="joy-knob" id="joy-knob"></div></div>
@@ -363,6 +393,11 @@
       <li><b>敌人 · 中型马桶人</b>：玩家达到中型 / 大型（含蜘蛛监控人）阶段后才会刷新，重装装甲马桶；击杀一次固定 <b>+100 能量</b>。</li>
       <li><b>音乐</b>：《双王》BGM 进入战场自动循环播放，点右上角 🎵 可开关；🔊 是全部声音的总开关。</li>
       <li><b>双链接联机</b>：链接①（GitHub Pages）是访问地址，链接②（隧道）是服务器传达/存档后端，两边在线存档互通。</li>
+      <li><b>蜘蛛远程</b>：蜘蛛监控人（大型监控人进化终点）的主炮可发射能量弹，自动锁定 24 米内最近的马桶人；对玩家造成远程 PvP 伤害（射程 30 米）。</li>
+      <li><b>联机打架 / 匹配</b>：左上角「⚔ 联机打架」进入 1v1（先 3 杀）或 2v2（先 5 杀）匹配，凑齐自动开局，对局中马桶人暂停刷新；击杀对手可夺走其全部能量。</li>
+      <li><b>全服聊天 / 大厅</b>：左下角 💬 打开全服聊天；大厅里所有在线玩家互相可见，但不能攻击自己阵营 3 级以下的玩家；右上角 ⚔ 可设置是否和敌人打架（关闭后别人打你无效）。</li>
+      <li><b>单机闯关</b>：左上角「🗺 单机闯关」立刻获得 5 分钟 2 倍击杀能量（HUD 显示倒计时），可重复点击刷新时间。</li>
+      <li><b>特殊点 / 管理员</b>：地图左上角（-X / -Z 角落）有发光终端，<b>只有小型音响人</b>能激活：打满 10 下后 30 秒内点任意技能，左上角才会弹出管理员密码输入框（未达成规则时不会出现）。管理员可封号、解封、踢人、查看服务器流量波动、测试泰坦等新角色。</li>
     </ul>
     <button class="btn btn-primary" data-close="modal-help">知道了</button>
   </div>
@@ -370,16 +405,94 @@
 
 <div id="toast-root" class="toast-root"></div>
 
+<!-- ============ 联机匹配 ============ -->
+<div class="modal hidden" id="modal-match">
+  <div class="modal-card match-card">
+    <div class="kicker">MULTIPLAYER · 联机打架</div>
+    <h3>选择对战模式</h3>
+    <p class="match-sub">凑齐人数自动开局：<b>1v1</b> 需 2 人，<b>2v2</b> 需 4 人。击杀对手可夺走对方全部能量；对局中马桶人会暂停刷新。</p>
+    <div class="match-modes">
+      <button class="match-mode-btn" data-match-mode="1v1"><b>1 v 1</b><i>单挑 · 先拿 3 杀获胜</i></button>
+      <button class="match-mode-btn" data-match-mode="2v2"><b>2 v 2</b><i>组队 · 先拿 5 杀获胜</i></button>
+    </div>
+    <div class="match-status" id="match-status">未排队</div>
+    <div class="row">
+      <button class="btn ghost" id="btn-match-cancel">取消匹配 / 关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 管理员控制台（游戏内解锁） ============ -->
+<div class="modal hidden" id="modal-admin">
+  <div class="modal-card admin-card">
+    <div class="admin-head">
+      <div><div class="kicker">ADMIN CONSOLE</div><h3>管理员控制台</h3></div>
+      <button class="admin-x" id="btn-admin-close">✕</button>
+    </div>
+    <div class="admin-tabs">
+      <button class="atab active" data-atab="players">封号 / 踢人</button>
+      <button class="atab" data-atab="traffic">流量波动</button>
+      <button class="atab" data-atab="test">测试新角色</button>
+    </div>
+
+    <div class="admin-pane" id="apane-players">
+      <div class="adm-form">
+        <div class="field"><label>玩家昵称</label><input id="adm-name" maxlength="12" placeholder="输入要操作的玩家昵称" /></div>
+        <div class="row">
+          <div class="field"><label>封禁时长</label>
+            <select id="adm-days"><option value="1">1 天</option><option value="3">3 天</option><option value="7" selected>7 天</option><option value="30">30 天</option><option value="0">永久封禁</option></select>
+          </div>
+          <div class="field"><label>原因</label><input id="adm-reason" maxlength="60" placeholder="默认：违反游戏规则" /></div>
+        </div>
+        <div class="row">
+          <button class="btn danger" id="adm-btn-ban">封号</button>
+          <button class="btn" id="adm-btn-kick">踢出战场</button>
+          <button class="btn" id="adm-btn-unban">解封</button>
+          <button class="btn" id="adm-btn-refresh">刷新</button>
+        </div>
+      </div>
+      <div class="adm-msg" id="adm-msg"></div>
+      <div class="adm-list" id="adm-list"><div class="empty">加载玩家中…</div></div>
+    </div>
+
+    <div class="admin-pane hidden" id="apane-traffic">
+      <div class="traffic-stats">
+        <div class="tstat"><b id="tr-online">0</b><i>在线玩家</i></div>
+        <div class="tstat"><b id="tr-rps">0</b><i>当前 RPS</i></div>
+        <div class="tstat"><b id="tr-60">0</b><i>60 秒请求</i></div>
+        <div class="tstat"><b id="tr-peak">0</b><i>峰值/秒</i></div>
+      </div>
+      <div class="traffic-note">近 60 秒请求流量波动（每秒一格，越高越拥挤）</div>
+      <div class="traffic-bars" id="traffic-bars"></div>
+      <div class="traffic-meta" id="traffic-meta"></div>
+    </div>
+
+    <div class="admin-pane hidden" id="apane-test">
+      <p class="match-sub">仅在本机预览模型，<b>不会写入存档、不会改变你的真实角色</b>。选一个点完自动回到游戏。</p>
+      <div class="test-roles" id="test-roles">
+        <button data-test-role="titanMonitor">泰坦监控人3.0 初代</button>
+        <button data-test-role="titanTV">泰坦电视2.5</button>
+        <button data-test-role="titanDamaged">泰坦监控2.5 超战损</button>
+        <button data-test-role="spider">蜘蛛监控人</button>
+        <button data-test-role="cam2">大型监控人</button>
+        <button data-test-role="spk2">大型音响人</button>
+        <button data-test-role="toiletMedium">中型马桶人（敌方模型）</button>
+        <button data-test-role="reset">恢复我自己的角色</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 封号遮罩 ============ -->
 <div class="ban-overlay hidden" id="ban-overlay">
   <div class="ban-card">
     <div class="ban-lock">⛔</div>
-    <div class="kicker" style="color:#ff8f9c;">ACCOUNT BANNED · 封号通知</div>
-    <h3>账号已被封禁</h3>
+    <div class="kicker" id="ban-kicker" style="color:#ff8f9c;">ACCOUNT BANNED · 封号通知</div>
+    <h3 id="ban-title">账号已被封禁</h3>
     <div class="ban-who" id="ban-name">--</div>
-    <div class="ban-row"><span>封禁原因</span><b id="ban-reason">--</b></div>
-    <div class="ban-row"><span>解封时间</span><b id="ban-time">--</b></div>
-    <p class="ban-tip">封禁期间无法登录在线模式、无法读写云端存档，也不会出现在排行榜中。到期后自动解封；永久封禁需管理员手动解封。</p>
+    <div class="ban-row"><span id="ban-reason-label">封禁原因</span><b id="ban-reason">--</b></div>
+    <div class="ban-row"><span id="ban-time-label">解封时间</span><b id="ban-time">--</b></div>
+    <p class="ban-tip" id="ban-tip">封禁期间无法登录在线模式、无法读写云端存档，也不会出现在排行榜中。到期后自动解封；永久封禁需管理员手动解封。</p>
     <button class="btn btn-primary btn-block" id="btn-ban-back">返回启动页</button>
   </div>
 </div>

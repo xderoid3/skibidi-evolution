@@ -108,6 +108,7 @@
     authMode: 'login',
     pendingRole: 'cameraman',
     banned: false,
+    kicked: false,
     game: null,
     healthBusy: false,
     mode: 'online',            // online | local
@@ -424,13 +425,14 @@
 
   const Net = {
     async request(path, opts = {}) {
-      const { method = 'GET', body = null, timeout = 9000, auth = true } = opts;
+      const { method = 'GET', body = null, timeout = 9000, auth = true, adminKey = null } = opts;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeout);
       try {
         const headers = {};
         if (body) headers['Content-Type'] = 'application/json';
         if (auth && S.token) headers.Authorization = `Bearer ${S.token}`;
+        if (adminKey) headers['X-Admin-Key'] = adminKey;
         const res = await fetch(API_BASE + path, {
           method,
           headers,
@@ -442,6 +444,8 @@
         try { data = await res.json(); } catch (e) { data = { ok: false, code: 'BAD_RESPONSE', message: '服务器返回异常' }; }
         if (data && data.code === 'BANNED') {
           try { showBanScreen(data); } catch (e) { /* ignore */ }
+        } else if (data && data.code === 'KICKED') {
+          try { showKickScreen(data); } catch (e) { /* ignore */ }
         }
         return { status: res.status, ...data };
       } finally {
@@ -460,7 +464,18 @@
     login(name, pass) { return this.request('/api/login', { method: 'POST', body: { name, pass }, auth: false }); },
     getSave() { return this.request('/api/save'); },
     save(save) { return this.request('/api/save', { method: 'POST', body: { save } }); },
-    leaderboard() { return this.request('/api/leaderboard'); }
+    leaderboard() { return this.request('/api/leaderboard'); },
+    sync(body) { return this.request('/api/sync', { method: 'POST', body, timeout: 5000 }); },
+    chatSend(text) { return this.request('/api/chat', { method: 'POST', body: { text } }); },
+    matchQueue(mode) { return this.request('/api/match/queue', { method: 'POST', body: { mode } }); },
+    matchCancel() { return this.request('/api/match/cancel', { method: 'POST', body: {} }); },
+    pvpHit(targetId, dmg, kind) { return this.request('/api/pvp/hit', { method: 'POST', body: { targetId, dmg, kind: kind || 'melee' }, timeout: 4000 }); },
+    adminCheck(key) { return this.request('/api/admin/check', { auth: false, adminKey: key }); },
+    adminPlayers(key) { return this.request('/api/admin/players', { auth: false, adminKey: key }); },
+    adminTraffic(key) { return this.request('/api/admin/traffic', { auth: false, adminKey: key }); },
+    adminBan(key, name, reason, days) { return this.request('/api/admin/ban', { method: 'POST', auth: false, adminKey: key, body: { name, reason, days } }); },
+    adminUnban(key, name) { return this.request('/api/admin/unban', { method: 'POST', auth: false, adminKey: key, body: { name } }); },
+    adminKick(key, name, reason) { return this.request('/api/admin/kick', { method: 'POST', auth: false, adminKey: key, body: { name, reason } }); }
   };
 
   /* ==================== 3D 共享几何 / 材质 ==================== */
@@ -1601,6 +1616,7 @@
       this.spawnedOnce = false;
 
       this.buildWorld();
+      this.initMultiplayerScene();
       this.applyQuality(this.quality);
       this.buildPlayerModel(0);
       this.bindInput();
@@ -1796,6 +1812,7 @@
     /* ---------- 玩家模型 ---------- */
     buildPlayerModel(stage) {
       const p = this.player;
+      this.testModel = null;
       const role = this.role || 'cameraman';
       if (p.group) this.scene.remove(p.group);
       const st = clamp(stage, 0, maxStageOf(role));
@@ -1822,6 +1839,11 @@
 
       window.addEventListener('keydown', (e) => {
         if (S.screen !== 'game') return;
+        const tg = e.target;
+        if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable)) {
+          this.keys[e.code] = false;
+          return;
+        }
         if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyJ', 'KeyK'].includes(e.code)) {
           e.preventDefault();
         }
@@ -2017,6 +2039,9 @@
       this.updatePlayer(dt);
       this.updateTitanVisuals(dt);
       this.updateEnemies(dt);
+      this.updateProjectiles(dt);
+      this.updateRemotePlayers(dt);
+      this.updateSpecialPoint(dt);
       this.updateEffects(dt);
       this.updateParticles(dt);
       this.updateCamera(dt);
@@ -2184,6 +2209,14 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.attackCd > 0) return;
+      if (this.currentRole() === 'cameraman' && p.stage >= 3) {
+        // 蜘蛛监控人：远程主炮
+        p.attackCd = 0.42;
+        p.punchT = 0.26;
+        if (p.regenT !== undefined) p.regenT = p.regenT;
+        this.fireSpiderShot();
+        return;
+      }
       p.attackCd = 0.44;
       p.punchT = 0.3;
       this.attackTimer = 0.08;
@@ -2213,6 +2246,8 @@
           hit = true;
         }
       }
+      if (this.hitSpecialPoint()) hit = true;
+      this.hitRemoteMelee();
       if (hit) this.shake = Math.max(this.shake, 0.13);
     }
 
@@ -2220,6 +2255,7 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.skillCd > 0) return;
+      this.tryOpenAdminGate();
       p.skillCd = SKILL_CD;
       AudioFX.skill();
       const radius = 7.5 + p.stage * 0.9;
@@ -2238,6 +2274,7 @@
           this.hitEnemy(e, 16 + p.stage * 10, dx / (d || 1), dz / (d || 1));
         }
       }
+      this.hitRemoteSkill(radius);
     }
 
     hitEnemy(e, dmg, nx = 0, nz = 0) {
@@ -2262,14 +2299,15 @@
       const p = this.player;
       p.kills += 1;
       p.hp = Math.min(p.maxHp, p.hp + 3);
-      const gain = e.medium ? 100 : (14 + this.wave * 2);
+      const buffed = Date.now() < this.buffUntil;
+      const gain = (e.medium ? 100 : (14 + this.wave * 2)) * (buffed ? 2 : 1);
       this.addXp(gain);
       if (e.medium) {
         this.ringEffect(e.group.position, 0xffc857, 8.5, 0.8);
         this.ringEffect(e.group.position, 0xff5646, 5.5, 0.6);
         this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.1, e.group.position.z), 0xffd98a, 30, 6);
         this.shake = Math.max(this.shake, 0.25);
-        toast('击杀中型马桶人 · 能量 +100', 'good');
+        toast(`击杀中型马桶人 · 能量 +${gain}${buffed ? '（2×加成）' : ''}`, 'good');
       } else {
         this.ringEffect(e.group.position, e.kind === 'toilet' ? 0xff4157 : 0x4fe3ff, 4.5, 0.5);
         this.spawnParticles(new THREE.Vector3(e.group.position.x, 0.7, e.group.position.z), 0xffb3bd, 12, 4);
@@ -2605,6 +2643,7 @@
     }
 
     updateWaves(dt) {
+      if (this.inMatch) return;
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
         this.wave += 1;
@@ -2750,6 +2789,7 @@
       }
 
       if (force) this.updateStageUI();
+      this.updateMultiplayerUI();
     }
 
     /* ---------- 渲染 / 尺寸 ---------- */
@@ -2932,6 +2972,511 @@
   };
 
   // 泰坦动态细节：电视干扰屏 / 核心闪烁 / 推进器 / 超战损火花与黑烟
+
+  /* ==================== 联机 / 特殊点 / 管理员扩展 ==================== */
+  function lerpAngleG(a, b, t) {
+    let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    return a + d * t;
+  }
+
+  function makeRemoteLabel(name, faction, role, stage) {
+    const cv = document.createElement('canvas');
+    cv.width = 512; cv.height = 140;
+    const c = cv.getContext('2d');
+    const ally = (faction || 'alliance') !== 'empire';
+    const col = ally ? '#7fe9ff' : '#ffd98a';
+    c.font = '900 50px "Noto Sans SC", "PingFang SC", sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 10; c.strokeStyle = 'rgba(0,0,0,0.75)';
+    const nm = String(name || '玩家').slice(0, 12);
+    c.strokeText(nm, 256, 48); c.fillStyle = col; c.fillText(nm, 256, 48);
+    c.font = '700 26px "Noto Sans SC", "PingFang SC", sans-serif';
+    const sub = (ally ? '联盟' : '帝国') + ' · ' + stageName(stage, role);
+    c.strokeText(sub, 256, 100); c.fillStyle = 'rgba(230,241,251,0.9)'; c.fillText(sub, 256, 100);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(4.2, 1.15, 1);
+    sp.renderOrder = 20;
+    return sp;
+  }
+
+  function updateMatchPill(g) {
+    const pill = $('#match-pill');
+    if (!pill) return;
+    if (!g || !g.inMatch || !g.match) { pill.classList.add('hidden'); return; }
+    const m = g.match;
+    const left = Math.max(0, Math.ceil(((m.endsAt || 0) - Date.now()) / 1000));
+    const mm = String(Math.floor(left / 60)).padStart(2, '0');
+    const ss = String(left % 60).padStart(2, '0');
+    pill.textContent = `${m.mode || '1v1'} · 蓝队 ${m.scoreA || 0} : ${m.scoreB || 0} 红队 · 先 ${m.killsToWin || 3} 杀 · ${mm}:${ss}`;
+    pill.classList.remove('hidden');
+  }
+
+  Game.prototype.initMultiplayerScene = function () {
+    this.remotePlayers = new Map();
+    this.remotesGroup = new THREE.Group();
+    this.scene.add(this.remotesGroup);
+    this.projectiles = [];
+    this.pvpEnabled = (function () { try { return localStorage.getItem('sk_pvp') !== '0'; } catch (e) { return true; } })();
+    this.match = null;
+    this.inMatch = false;
+    this.buffUntil = 0;
+    this.specialReadyUntil = 0;
+    this.specialHits = 0;
+    this.testModel = null;
+    this.remoteMissT = 0;
+    this.buildSpecialTerminal();
+  };
+
+  /* 地图左上角特殊点（-X / -Z 角落）：仅小型音响人可激活 */
+  Game.prototype.buildSpecialTerminal = function () {
+    const sx = -ARENA + 4.4, sz = -ARENA + 4.4;
+    // 清掉角落附近碰撞体，保证特殊点可到达
+    this.colliders = (this.colliders || []).filter((c) => {
+      const cx = Math.max(c.minX, Math.min(sx, c.maxX));
+      const cz = Math.max(c.minZ, Math.min(sz, c.maxZ));
+      return Math.hypot(sx - cx, sz - cz) > 4.2;
+    });
+    const g = new THREE.Group();
+    const dark = new THREE.MeshStandardMaterial({ color: 0x181d26, roughness: 0.55, metalness: 0.6 });
+    const armor = new THREE.MeshStandardMaterial({ color: 0x39424f, roughness: 0.4, metalness: 0.75 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffc857, roughness: 0.35, metalness: 0.8, emissive: 0x5a3a00, emissiveIntensity: 0.6 });
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: 0.92 });
+    const cyan = new THREE.MeshBasicMaterial({ color: 0x4fe3ff });
+
+    addCyl(g, 1.15, 0.26, 0, 0.13, 0, dark);
+    addCyl(g, 0.82, 0.34, 0, 0.42, 0, armor);
+    addBox(g, 1.6, 1.7, 0.56, 0, 1.4, 0, dark);
+    const screen = addBox(g, 1.24, 0.94, 0.07, 0, 1.52, 0.3, screenMat);
+    addBox(g, 1.36, 0.12, 0.26, 0, 2.32, 0.02, gold);
+    addBox(g, 0.14, 0.12, 0.12, -0.62, 0.78, 0.3, cyan);
+    addBox(g, 0.14, 0.12, 0.12, 0.62, 0.78, 0.3, cyan);
+    addCyl(g, 0.05, 0.86, 0.55, 2.7, -0.12, gold);
+    addSphere(g, 0.13, 0.55, 3.15, -0.12, new THREE.MeshBasicMaterial({ color: 0xff5a5a }));
+
+    const label = makeTextSprite('特殊点 // SPECIAL');
+    label.position.set(0, 3.85, 0);
+    label.scale.set(4.4, 1.1, 1);
+    g.add(label);
+
+    g.position.set(sx, 0, sz);
+    g.rotation.y = Math.PI * 0.25;
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    this.scene.add(g);
+    this.specialPoint = { group: g, x: sx, z: sz, screenMat };
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.15, 48),
+      new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(sx, 0.04, sz);
+    this.scene.add(ring);
+    this.specialRing = ring;
+  };
+
+  Game.prototype.specialPointInRange = function () {
+    const sp = this.specialPoint;
+    if (!sp) return false;
+    const p = this.player;
+    return Math.hypot(p.pos.x - sp.x, p.pos.z - sp.z) <= 3.6;
+  };
+
+  /* 只有小型音响人（stage 0）能打特殊点；10 下后 30 秒窗口 */
+  Game.prototype.hitSpecialPoint = function () {
+    if (!this.specialPointInRange()) return false;
+    const p = this.player;
+    if (this.role !== 'speakerman' || p.stage !== 0) {
+      if (this.time - (this._spWarnT || -9) > 2.5) {
+        this._spWarnT = this.time;
+        toast('特殊点只响应「小型音响人」的攻击', 'bad');
+      }
+      return true;
+    }
+    const sp = this.specialPoint;
+    this.specialHits += 1;
+    const hits = this.specialHits;
+    if (sp.screenMat) sp.screenMat.color.setHex(hits >= 10 ? 0xffc857 : 0xff9f43);
+    this.ringEffect(new THREE.Vector3(sp.x, 1.3, sp.z), hits >= 10 ? 0xffc857 : 0xff9f43, 2.6, 0.4);
+    this.spawnParticles(new THREE.Vector3(sp.x, 1.6, sp.z), 0xffc857, 9, 3.2);
+    flashScreen();
+    AudioFX.hit();
+    if (hits >= 10) {
+      this.specialHits = 0;
+      this.specialReadyUntil = this.time + 30;
+      toast('特殊点已打满 10 下！30 秒内使用任意技能开启管理员入口', 'good');
+    } else {
+      toast(`特殊点受击 ${hits} / 10`, '');
+    }
+    return true;
+  };
+
+  /* 30 秒窗口内用技能（或攻击）→ 才显示左上角管理员密码输入框 */
+  Game.prototype.tryOpenAdminGate = function () {
+    if (!(this.specialReadyUntil > this.time)) return false;
+    const p = this.player;
+    if (this.role !== 'speakerman' || p.stage !== 0) return false;
+    this.specialReadyUntil = 0;
+    const sp = this.specialPoint;
+    if (sp && sp.screenMat) sp.screenMat.color.setHex(0x4fe3ff);
+    this.ringEffect(new THREE.Vector3(sp.x, 1.4, sp.z), 0xffc857, 5, 0.8);
+    if (typeof unlockAdminGate === 'function') unlockAdminGate();
+    return true;
+  };
+
+  Game.prototype.updateSpecialPoint = function (dt) {
+    const sp = this.specialPoint;
+    if (!sp) return;
+    const ready = this.specialReadyUntil > this.time;
+    if (sp.screenMat) sp.screenMat.opacity = 0.72 + Math.sin(this.time * (ready ? 12 : 4)) * 0.22;
+    if (this.specialRing) {
+      this.specialRing.rotation.z += dt * 0.6;
+      this.specialRing.material.opacity = ready ? (0.55 + Math.sin(this.time * 10) * 0.3) : 0.45;
+      this.specialRing.material.color.setHex(ready ? 0xffc857 : 0xff9f43);
+    }
+  };
+
+  /* 蜘蛛监控人远程主炮 */
+  Game.prototype.fireSpiderShot = function () {
+    const p = this.player;
+    const dir = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    let best = null, bestD = 24;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const d = Math.hypot(e.group.position.x - p.pos.x, e.group.position.z - p.pos.z);
+      if (d < bestD && d > 0.7) { bestD = d; best = e.group.position; }
+    }
+    if (best) {
+      dir.set(best.x - p.pos.x, 0, best.z - p.pos.z).normalize();
+      p.targetYaw = Math.atan2(dir.x, dir.z);
+      p.yaw = p.targetYaw;
+    }
+    const mat = new THREE.MeshBasicMaterial({ color: 0x4fe3ff });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), mat);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.35 }));
+    halo.scale.setScalar(2.3);
+    mesh.add(halo);
+    mesh.position.set(p.pos.x + dir.x * 1.3, 1.55, p.pos.z + dir.z * 1.3);
+    this.scene.add(mesh);
+    this.projectiles.push({ mesh, dir, speed: 38, life: 0.95, dmg: Math.max(6, Math.round(p.dmg * 0.95)), remoteTry: new Set() });
+    this.ringEffect(new THREE.Vector3(mesh.position.x, 1.55, mesh.position.z), 0x4fe3ff, 2.0, 0.28);
+    AudioFX.hit();
+  };
+
+  Game.prototype.updateProjectiles = function (dt) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.life -= dt;
+      pr.mesh.position.addScaledVector(pr.dir, pr.speed * dt);
+      let dead = pr.life <= 0 || Math.abs(pr.mesh.position.x) > ARENA + 4 || Math.abs(pr.mesh.position.z) > ARENA + 4;
+      let hit = false;
+      if (!dead) {
+        for (let j = 0; j < this.enemies.length; j++) {
+          const e = this.enemies[j];
+          if (e.dying) continue;
+          const d = Math.hypot(e.group.position.x - pr.mesh.position.x, e.group.position.z - pr.mesh.position.z);
+          if (d < (e.radius || 0.5) + 0.85) {
+            this.hitEnemy(e, pr.dmg, pr.dir.x, pr.dir.z);
+            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), 0x4fe3ff, 10, 3);
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (!dead && !hit && this.remotePlayers && this.remotePlayers.size) {
+        for (const [id, r] of this.remotePlayers) {
+          if (pr.remoteTry.has(id)) continue;
+          if (!this.remotePvpEligible(r.data)) continue;
+          const rtx = r.targetX != null ? r.targetX : r.x;
+          const rtz = r.targetZ != null ? r.targetZ : r.z;
+          const d = Math.hypot(rtx - pr.mesh.position.x, rtz - pr.mesh.position.z);
+          if (d < 1.3) {
+            pr.remoteTry.add(id);
+            if (typeof MP !== 'undefined') MP.sendPvpHit(id, pr.dmg, 'spiderShot');
+            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), 0x4fe3ff, 8, 2.5);
+          }
+        }
+      }
+      if (dead || hit) {
+        this.scene.remove(pr.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  };
+
+  Game.prototype.remotePvpEligible = function (pl) {
+    if (!pl || !this.pvpEnabled || !pl.pvp) return false;
+    const myId = S.account && S.account.id;
+    if (this.inMatch && this.match) {
+      const myTeam = this.match.team || ((this.match.members || []).find((m) => m.id === myId) || {}).team;
+      const th = (this.match.members || []).find((m) => m.id === pl.id) || {};
+      if (!th.team || th.team === myTeam) return false;
+      return true;
+    }
+    const myFaction = (S.save && S.save.faction) || 'alliance';
+    if ((pl.faction || 'alliance') === myFaction && (Number(pl.stage) || 0) < 3) return false;
+    return true;
+  };
+
+  Game.prototype.hitRemoteMelee = function () {
+    if (!this.remotePlayers || !this.remotePlayers.size) return;
+    const p = this.player;
+    const range = 2.6 + p.stage * 0.5;
+    for (const [id, r] of this.remotePlayers) {
+      if (!this.remotePvpEligible(r.data)) continue;
+      const tx = r.targetX != null ? r.targetX : r.x;
+      const tz = r.targetZ != null ? r.targetZ : r.z;
+      const dx = tx - p.pos.x, dz = tz - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > range) continue;
+      const toAng = Math.atan2(dx, dz);
+      const diff = Math.abs(Math.atan2(Math.sin(toAng - p.yaw), Math.cos(toAng - p.yaw)));
+      if (diff > 1.15) continue;
+      if (typeof MP !== 'undefined') MP.sendPvpHit(id, p.dmg, 'melee');
+    }
+  };
+
+  Game.prototype.hitRemoteSkill = function (radius) {
+    if (!this.remotePlayers || !this.remotePlayers.size) return;
+    const p = this.player;
+    for (const [id, r] of this.remotePlayers) {
+      if (!this.remotePvpEligible(r.data)) continue;
+      const tx = r.targetX != null ? r.targetX : r.x;
+      const tz = r.targetZ != null ? r.targetZ : r.z;
+      const d = Math.hypot(tx - p.pos.x, tz - p.pos.z);
+      if (d > radius) continue;
+      if (typeof MP !== 'undefined') MP.sendPvpHit(id, 16 + p.stage * 10, 'skill');
+    }
+  };
+
+  Game.prototype.makeRemoteGroup = function (pl) {
+    const role = pl.role === 'speakerman' ? 'speakerman' : 'cameraman';
+    const st = Math.max(0, Math.min(maxStageOf(role), Number(pl.stage) || 0));
+    let g;
+    if (role === 'speakerman') g = createSpeakerman(st);
+    else if (st >= 3) g = createSpiderCameraman();
+    else g = createCameraman(st);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    const label = makeRemoteLabel(pl.name, pl.faction, role, st);
+    let labelY = st === 2 ? 3.0 : 2.35;
+    if (role === 'cameraman' && st >= 3) labelY = 3.7;
+    if (role === 'speakerman' && st === 2) labelY = 3.2;
+    label.position.y = labelY;
+    g.add(label);
+    return g;
+  };
+
+  Game.prototype.syncRemotePlayers = function (list) {
+    const now = this.time;
+    const seen = new Set();
+    (list || []).forEach((pl) => {
+      if (!pl || !pl.id) return;
+      seen.add(pl.id);
+      const pos = pl.pos || { x: 0, z: 0 };
+      const x = Math.max(-ARENA, Math.min(ARENA, Number(pos.x) || 0));
+      const z = Math.max(-ARENA, Math.min(ARENA, Number(pos.z) || 0));
+      let r = this.remotePlayers.get(pl.id);
+      const sig = `${pl.role}|${pl.stage}|${pl.name}|${pl.faction}`;
+      if (r && r.sig !== sig) {
+        this.remotesGroup.remove(r.group);
+        this.remotePlayers.delete(pl.id);
+        r = null;
+      }
+      if (!r) {
+        const group = this.makeRemoteGroup(pl);
+        group.position.set(x, 0, z);
+        group.rotation.y = Number(pl.yaw) || 0;
+        this.remotesGroup.add(group);
+        r = {
+          group, sig, data: pl, x, z, yaw: Number(pl.yaw) || 0,
+          targetX: x, targetZ: z, targetYaw: Number(pl.yaw) || 0,
+          lastSeen: now, walkT: 0, moving: false
+        };
+        this.remotePlayers.set(pl.id, r);
+      } else {
+        r.data = pl;
+        r.targetX = x; r.targetZ = z;
+        r.targetYaw = Number(pl.yaw) || 0;
+        r.lastSeen = now;
+      }
+    });
+    for (const [id, r] of this.remotePlayers) {
+      if (!seen.has(id) && now - r.lastSeen > 1.8) {
+        this.remotesGroup.remove(r.group);
+        this.remotePlayers.delete(id);
+      }
+    }
+  };
+
+  Game.prototype.updateRemotePlayers = function (dt) {
+    if (!this.remotePlayers) return;
+    this.remotePlayers.forEach((r) => {
+      const dx = r.targetX - r.x, dz = r.targetZ - r.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.06) {
+        const k = 1 - Math.pow(0.0004, dt);
+        r.x += dx * k; r.z += dz * k;
+        r.walkT += dt * 6; r.moving = true;
+      } else { r.moving = false; r.walkT += dt * 0.25; }
+      r.yaw = lerpAngleG(r.yaw, r.targetYaw, 1 - Math.pow(0.0004, dt));
+      r.group.position.set(r.x, Math.abs(Math.sin(r.walkT)) * 0.03, r.z);
+      r.group.rotation.y = r.yaw;
+      const refs = r.group.userData.refs;
+      if (refs) {
+        if (refs.spiderLegs) {
+          const amp = r.moving ? 1 : 0.12;
+          refs.spiderLegs.forEach((l) => {
+            l.root.rotation.y = l.baseAng + Math.sin(r.walkT * 2 + l.phase) * 0.18 * amp;
+            l.thigh.rotation.z = l.kneeUp + Math.sin(r.walkT * 2 + l.phase + 1.5) * 0.08 * amp;
+          });
+        } else {
+          const sw = Math.sin(r.walkT * 2) * (r.moving ? 0.5 : 0.03);
+          if (refs.legL) refs.legL.rotation.x = sw;
+          if (refs.legR) refs.legR.rotation.x = -sw;
+          if (refs.armL) refs.armL.rotation.x = -sw * 0.85;
+          if (refs.armR) refs.armR.rotation.x = sw * 0.85;
+        }
+        if (refs.head) refs.head.rotation.y = Math.sin(r.walkT * 0.7) * 0.08;
+        if (refs.wave) { refs.wave.scale.setScalar(1); if (refs.wave.material) refs.wave.material.opacity = 0.0; }
+      }
+    });
+  };
+
+  /* 处理 /api/sync 返回的整包数据 */
+  Game.prototype.applySync = function (res) {
+    if (!res || !res.ok) return;
+    S.onlineCount = res.online || 0;
+    const oc = $('#online-count'); if (oc) oc.textContent = String(S.onlineCount);
+    const co = $('#chat-online'); if (co) co.textContent = `在线 ${S.onlineCount}`;
+    if (typeof MP !== 'undefined') {
+      MP.queue = res.queue || null;
+      if (res.chat && res.chat.length) MP.onChat(res.chat);
+      MP.updateMatchUI();
+    }
+    if (res.match) {
+      const old = this.match || {};
+      this.match = {
+        id: res.match.id, mode: res.match.mode, team: res.match.team || old.team,
+        killsToWin: res.match.killsToWin, endsAt: res.match.endsAt,
+        members: res.match.members || old.members || [],
+        scoreA: res.match.scoreA || 0, scoreB: res.match.scoreB || 0
+      };
+      this.inMatch = true;
+    } else if (this.inMatch && !(res.events || []).some((e) => e.type === 'matchStart')) {
+      const ending = (res.events || []).some((e) => e.type === 'matchEnd');
+      if (!ending) { this.inMatch = false; this.match = null; }
+    }
+    (res.events || []).forEach((ev) => this.handleServerEvent(ev));
+    updateMatchPill(this);
+    this.syncRemotePlayers(res.players || []);
+  };
+
+  Game.prototype.handleServerEvent = function (ev) {
+    if (!ev || !ev.type) return;
+    const p = this.player;
+    if (ev.type === 'matchStart') {
+      this.inMatch = true;
+      this.match = {
+        id: ev.matchId, mode: ev.mode, team: ev.team, killsToWin: ev.killsToWin,
+        endsAt: ev.endsAt, members: ev.members || [], scoreA: 0, scoreB: 0
+      };
+      // 对局中马桶人暂停刷新：清空当前本地敌人
+      this.enemies.forEach((e) => this.scene.remove(e.group));
+      this.enemies.length = 0;
+      if (ev.spawn) { p.pos.set(ev.spawn.x, 0, ev.spawn.z); p.knock.set(0, 0, 0); }
+      p.yaw = p.targetYaw = ev.team === 'A' ? Math.PI : 0;
+      this.camYaw = (ev.team === 'A' ? Math.PI : 0) + Math.PI;
+      p.hp = p.maxHp; p.dead = false;
+      hideModal('modal-match');
+      toast(`匹配成功！${ev.mode} · 你是${ev.team === 'A' ? '蓝队' : '红队'} · 先拿 ${ev.killsToWin} 杀获胜`, 'good');
+      flashScreen(); AudioFX.evolve();
+    } else if (ev.type === 'matchEnd') {
+      this.inMatch = false; this.match = null;
+      this.enemies.forEach((e) => this.scene.remove(e.group));
+      this.enemies.length = 0;
+      p.pos.set(0, 0, 0); p.knock.set(0, 0, 0); p.hp = p.maxHp; p.dead = false;
+      for (let i = 0; i < 2; i++) this.spawnEnemy(true);
+      toast(ev.win ? `对局胜利！比分 ${ev.scoreA} : ${ev.scoreB}` : `对局结束 · 比分 ${ev.scoreA} : ${ev.scoreB}`, ev.win ? 'good' : '');
+      flashScreen();
+    } else if (ev.type === 'pvpDamage') {
+      p.hp = Math.max(0, p.hp - (Number(ev.dmg) || 0));
+      p.hurtT = 0.6; p.regenT = 0;
+      vignetteHit(); AudioFX.hurt();
+      this.shake = Math.max(this.shake || 0, 0.28);
+      this.updateHUD(true);
+    } else if (ev.type === 'pvpDied') {
+      p.xp = 0;
+      p.hp = p.maxHp; p.dead = false; p.knock.set(0, 0, 0);
+      if (ev.respawn) p.pos.set(ev.respawn.x, 0, ev.respawn.z);
+      this.ringEffect(p.pos.clone(), 0xff4157, 7.5, 0.8);
+      flashScreen(); AudioFX.die();
+      toast(`你被 ${ev.byName} 击杀，${ev.stolen} 能量被夺走`, 'bad');
+      this.updateHUD(true);
+    } else if (ev.type === 'pvpKill') {
+      p.xp += Number(ev.stolen) || 0;
+      this.ringEffect(p.pos.clone(), 0xffc857, 8.5, 0.85);
+      toast(`击杀 ${ev.victimName} · 夺取 +${ev.stolen} 能量`, 'good');
+      AudioFX.evolve();
+      this.updateHUD(true);
+    }
+  };
+
+  /* 管理员测试新角色：仅本机预览，不存档 */
+  Game.prototype.setTestModel = function (kind) {
+    const p = this.player;
+    if (p.group) this.scene.remove(p.group);
+    let g = null;
+    if (kind && kind !== 'reset') {
+      if (kind === 'titanMonitor') g = createTitanMonitor();
+      else if (kind === 'titanTV') g = createTitanTV();
+      else if (kind === 'titanDamaged') g = createTitanDamaged();
+      else if (kind === 'spider') g = createSpiderCameraman();
+      else if (kind === 'cam2') g = createCameraman(2);
+      else if (kind === 'spk2') g = createSpeakerman(2);
+      else if (kind === 'toiletMedium') g = createToiletMedium();
+    }
+    if (!g) {
+      this.testModel = null;
+      this.buildPlayerModel(p.stage);
+      toast('已恢复你真实的角色模型', 'good');
+      return;
+    }
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    g.position.copy(p.pos);
+    g.rotation.y = p.yaw;
+    this.scene.add(g);
+    p.group = g;
+    p.refs = g.userData.refs || {};
+    this.testModel = kind;
+    toast(`测试模型：${TEST_ROLE_NAMES[kind] || kind}（仅本机预览，不存档）`, 'good');
+  };
+
+  const TEST_ROLE_NAMES = {
+    titanMonitor: '泰坦监控人3.0 初代', titanTV: '泰坦电视2.5', titanDamaged: '泰坦监控2.5 超战损',
+    spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', toiletMedium: '中型马桶人（敌方模型）'
+  };
+
+  Game.prototype.updateMultiplayerUI = function () {
+    const now = Date.now();
+    const buff = $('#buff-pill');
+    if (buff) {
+      if (this.buffUntil > now) {
+        const left = Math.ceil((this.buffUntil - now) / 1000);
+        buff.textContent = `⚡ 2×能量 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+        buff.classList.remove('hidden');
+      } else buff.classList.add('hidden');
+    }
+    if (this.inMatch) updateMatchPill(this);
+    const pvpBtn = $('#btn-pvp');
+    if (pvpBtn) {
+      pvpBtn.classList.toggle('pvp-off', !this.pvpEnabled);
+      pvpBtn.title = this.pvpEnabled ? '和敌人玩家打架：开启（点击关闭）' : '和敌人玩家打架：关闭（点击开启）';
+    }
+  };
+
   Game.prototype.updateTitanVisuals = function (dt) {
     const p = this.player;
     const refs = p.refs;
@@ -3011,10 +3556,454 @@
     const el = document.getElementById(`screen-${name}`);
     if (el) el.classList.add('active');
     S.screen = name;
-    if (name !== 'game') Music.stop();
+    if (name !== 'game') {
+      Music.stop();
+      if (typeof MP !== 'undefined' && MP.stop) MP.stop();
+    }
     if (name !== 'role') Preview.stop();
     if (name === 'game' && S.game) setTimeout(() => S.game.resize(), 30);
     window.scrollTo(0, 0);
+  }
+
+
+  /* ==================== 联机轮询 / 聊天 / 匹配 / 管理员控制台 ==================== */
+  function escH(x) {
+    return String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  const MP = {
+    enabled: false, timer: null, polling: false,
+    lastChatId: 0, queue: null, adminKey: '', adminTab: 'players',
+    chatOpen: false, unread: 0, matchOpen: false,
+    hitCd: new Map(), warnAt: 0, trafficTimer: null, pollingChat: false,
+
+    start() {
+      if (S.mode !== 'online' || !S.token) return;
+      this.enabled = true;
+      this.lastChatId = 0;
+      this.unread = 0;
+      this.hitCd.clear();
+      const ub = $('#chat-unread'); if (ub) { ub.classList.add('hidden'); ub.textContent = '0'; }
+      const log = $('#chat-log'); if (log) log.innerHTML = '';
+      clearInterval(this.timer);
+      this.timer = setInterval(() => this.poll(), 650);
+      this.poll();
+    },
+    stop() {
+      this.enabled = false;
+      clearInterval(this.timer); this.timer = null;
+      clearInterval(this.trafficTimer); this.trafficTimer = null;
+      this.queue = null;
+    },
+
+    async poll() {
+      if (!this.enabled || this.polling || !S.token || S.banned || S.kicked) return;
+      const g = S.game;
+      if (!g || S.screen !== 'game') return;
+      const p = g.player;
+      this.polling = true;
+      try {
+        const res = await Net.sync({
+          role: g.currentRole(), stage: p.stage,
+          faction: (S.save && S.save.faction) || 'alliance',
+          pos: { x: +p.pos.x.toFixed(2), z: +p.pos.z.toFixed(2) },
+          yaw: +p.yaw.toFixed(2),
+          hp: Math.max(0, Math.ceil(p.hp)), maxHp: p.maxHp,
+          energy: Math.max(0, Math.floor(p.xp)),
+          pvp: !!g.pvpEnabled,
+          mode: g.inMatch ? 'match' : 'solo',
+          chatSince: this.lastChatId
+        });
+        if (res && res.ok) {
+          g.applySync(res);
+          setSync('ok', `在线 · ${res.online || 1} 人`);
+          const dot = $('#sync-dot'); if (dot) dot.className = 'dot';
+        } else if (res && res.status === 401) {
+          setSync('fail', '登录已过期，请重新登录');
+        }
+      } catch (e) { /* 网络抖动忽略，下次再试 */ }
+      finally { this.polling = false; }
+    },
+
+    onChat(list) {
+      const log = $('#chat-log');
+      (list || []).forEach((m) => {
+        if (!m || !m.id) return;
+        this.lastChatId = Math.max(this.lastChatId, m.id);
+        const ownName = S.account && S.account.name;
+        const own = ownName && m.n === ownName;
+        if (log) {
+          const row = document.createElement('div');
+          row.className = 'cmsg' + (own ? ' own' : '');
+          const d = new Date(m.ts || Date.now());
+          const hh = String(d.getHours()).padStart(2, '0'), mi = String(d.getMinutes()).padStart(2, '0');
+          const stageTxt = (ROLE_NAMES[m.r] || '') + (typeof stageName === 'function' ? '' : '');
+          row.innerHTML = `<span class="ctag">${hh}:${mi}</span><span class="cn">${escH(m.n)}</span>${escH(m.t)}`;
+          row.title = `${m.n} · ${ROLE_NAMES[m.r] || m.r || ''} · ${m.f === 'empire' ? '帝国' : '联盟'}`;
+          log.appendChild(row);
+          while (log.children.length > 80) log.removeChild(log.firstChild);
+          log.scrollTop = log.scrollHeight;
+        }
+        if (!own && !this.chatOpen) {
+          this.unread += 1;
+          const ub = $('#chat-unread');
+          if (ub) { ub.textContent = String(Math.min(99, this.unread)); ub.classList.remove('hidden'); }
+        }
+      });
+    },
+
+    toggleChat(force) {
+      const panel = $('#chat-panel');
+      if (!panel) return;
+      this.chatOpen = typeof force === 'boolean' ? force : !this.chatOpen;
+      panel.classList.toggle('hidden', !this.chatOpen);
+      if (this.chatOpen) {
+        this.unread = 0;
+        const ub = $('#chat-unread'); if (ub) ub.classList.add('hidden');
+        const log = $('#chat-log'); if (log) log.scrollTop = log.scrollHeight;
+        const inp = $('#chat-input'); if (inp && window.innerWidth > 640) setTimeout(() => inp.focus(), 30);
+      } else {
+        const inp = $('#chat-input'); if (inp) inp.blur();
+      }
+    },
+
+    async sendChat(text) {
+      const t = String(text || '').trim();
+      if (!t) return;
+      if (!this.enabled || !S.token) { toast('本地模式未连接服务器，无法发送全服聊天', 'bad'); return; }
+      const inp = $('#chat-input');
+      try {
+        const res = await Net.chatSend(t.slice(0, 90));
+        if (res && res.ok) {
+          if (res.message) this.onChat([res.message]);
+          if (inp) inp.value = '';
+        } else if (res && res.code === 'CHAT_FAST') {
+          toast('发太快了，歇口气再发', 'bad');
+        }
+      } catch (e) { toast('发送失败，网络不稳', 'bad'); }
+    },
+
+    async sendPvpHit(targetId, dmg, kind) {
+      if (!this.enabled || !S.token || !targetId) return;
+      const now = Date.now();
+      const minGap = kind === 'skill' ? 900 : (kind === 'spiderShot' ? 150 : 330);
+      const last = this.hitCd.get(targetId) || 0;
+      const key = `${kind}:${targetId}`;
+      if (now - (this.hitCd.get(key) || 0) < (kind === 'melee' ? 330 : minGap)) return;
+      if (kind === 'melee' && now - last < 200) return;
+      this.hitCd.set(key, now);
+      this.hitCd.set(targetId, now);
+      try {
+        const res = await Net.pvpHit(targetId, Math.max(1, Math.round(dmg)), kind);
+        if (res && res.ok === false && now - this.warnAt > 2600) {
+          if (res.code === 'FRIENDLY_PROTECTED') { this.warnAt = now; toast('不能打自己阵营 3 级以下的玩家', 'bad'); }
+          else if (res.code === 'PVP_OFF') { this.warnAt = now; toast('对方关闭了「和敌人打架」，无法造成伤害', 'bad'); }
+          else if (res.code === 'FRIENDLY' || res.code === 'MATCH_LOCK') { this.warnAt = now; toast('对局中只能攻击对方队伍', 'bad'); }
+        }
+      } catch (e) { /* ignore */ }
+    },
+
+    async queueJoin(mode) {
+      if (!this.enabled || !S.token) { toast('本地模式无法匹配，请用在线模式登录 😂', 'bad'); return; }
+      const g = S.game;
+      if (!g) return;
+      if (g.inMatch) { toast('你正在对局中，先打完这一把', 'bad'); return; }
+      try {
+        const res = await Net.matchQueue(mode === '2v2' ? '2v2' : '1v1');
+        if (res && res.ok) {
+          const pos = res.position || res.queue;
+          this.queue = pos ? { mode: pos.mode || mode, size: pos.size, need: pos.need } : null;
+          this.updateMatchUI();
+          toast(pos ? `${mode} 已排队：${pos.size}/${pos.need} 人，等待对手…` : '匹配成功！即将进入对局…', 'good');
+        } else {
+          toast((res && res.message) || '加入匹配失败', 'bad');
+        }
+      } catch (e) { toast('匹配请求失败', 'bad'); }
+    },
+
+    async queueCancel() {
+      this.queue = null;
+      if (this.enabled && S.token) { try { await Net.matchCancel(); } catch (e) { /* ignore */ } }
+      this.updateMatchUI();
+    },
+
+    updateMatchUI() {
+      const st = $('#match-status');
+      if (st) {
+        const q = this.queue;
+        st.textContent = q ? `已进入 ${q.mode} 匹配队列：${q.size}/${q.need} 人，等待其他玩家加入…` : '未排队 · 选择一个模式开始匹配';
+      }
+    },
+
+    useLobby() {
+      if (!this.enabled || !S.token) { toast('本地模式没有联机大厅，请用在线模式登录', 'bad'); return; }
+      this.matchOpen = true;
+      showModal('modal-match');
+      this.updateMatchUI();
+    },
+
+    useSolo() {
+      const g = S.game; if (!g) return;
+      if (this.queue) this.queueCancel();
+      g.buffUntil = Date.now() + 300000;
+      g.updateMultiplayerUI();
+      flashScreen();
+      AudioFX.evolve();
+      toast('单机闯关模式：5 分钟内击杀能量 2×！打马桶人刷起来 😂', 'good');
+    },
+
+    togglePvp() {
+      const g = S.game; if (!g) return;
+      g.pvpEnabled = !g.pvpEnabled;
+      try { localStorage.setItem('sk_pvp', g.pvpEnabled ? '1' : '0'); } catch (e) { /* ignore */ }
+      g.updateMultiplayerUI();
+      toast(g.pvpEnabled ? '和敌人玩家打架：已开启 ⚔' : '和敌人玩家打架：已关闭（别人打你也无效）🕊', g.pvpEnabled ? '' : 'good');
+    },
+
+    async adminCheck(pass) {
+      const key = String(pass || '').trim();
+      if (!key) return { ok: false, message: '请输入管理员密码' };
+      const res = await Net.adminCheck(key);
+      if (res && res.ok) {
+        this.adminKey = key;
+        try { sessionStorage.setItem('sk_admin_key', key); } catch (e) { /* ignore */ }
+        return { ok: true };
+      }
+      return { ok: false, message: (res && res.message) || '密码不对，特殊点还没认你 🌚' };
+    },
+
+    openAdminConsole() {
+      showModal('modal-admin');
+      this.switchAdminTab('players');
+      this.adminLoadPlayers();
+      this.adminLoadTraffic();
+      clearInterval(this.trafficTimer);
+      this.trafficTimer = setInterval(() => {
+        const m = $('#modal-admin');
+        if (!m || m.classList.contains('hidden')) return;
+        this.adminLoadTraffic();
+      }, 2000);
+    },
+
+    closeAdminConsole() {
+      clearInterval(this.trafficTimer); this.trafficTimer = null;
+      hideModal('modal-admin');
+    },
+
+    switchAdminTab(tab) {
+      this.adminTab = tab;
+      $$('.atab').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
+      ['players', 'traffic', 'test'].forEach((t) => {
+        const el = document.getElementById(`apane-${t}`);
+        if (el) el.classList.toggle('hidden', t !== tab);
+      });
+    },
+
+    adminMsg(txt, bad) {
+      const el = $('#adm-msg');
+      if (el) { el.textContent = txt || ''; el.style.color = bad ? '#ff8f9c' : '#8ff0b5'; }
+    },
+
+    async adminLoadPlayers() {
+      if (!this.adminKey) return;
+      const list = $('#adm-list');
+      try {
+        const res = await Net.adminPlayers(this.adminKey);
+        if (!res || !res.ok) {
+          if (res && res.status === 401) this.lockAdmin('管理员密钥不对或已失效');
+          return;
+        }
+        const rows = res.players || [];
+        if (!list) return;
+        if (!rows.length) { list.innerHTML = '<div class="empty">还没有玩家</div>'; return; }
+        list.innerHTML = rows.map((pl) => {
+          const roleTxt = pl.hasSave ? `${ROLE_NAMES[pl.role] || pl.role || ''} · ${stageName(pl.stage || 0, pl.role || 'cameraman')}` : '未选角色';
+          const banTxt = pl.banned ? ` · <b style="color:#ff8f9c;">已封禁</b>${pl.ban && pl.ban.permanent ? '(永久)' : ''}` : '';
+          return `<div class="adm-row ${pl.banned ? 'banned' : ''}">
+            <span class="arname">${escH(pl.name)}</span>
+            <span class="armeta">${escH(roleTxt)} · 击杀 ${pl.kills || 0}${banTxt}</span>
+            <button data-adm-kick="${escH(pl.name)}">踢出</button>
+            ${pl.banned
+              ? `<button data-adm-unban="${escH(pl.name)}">解封</button>`
+              : `<button class="danger" data-adm-ban="${escH(pl.name)}">封号</button>`}
+          </div>`;
+        }).join('');
+      } catch (e) { /* ignore */ }
+    },
+
+    async adminLoadTraffic() {
+      if (!this.adminKey) return;
+      try {
+        let res = await Net.adminTraffic(this.adminKey);
+        if (!res || !res.ok) { if (res && res.status === 401) this.lockAdmin('管理员密钥不对或已失效'); return; }
+        if (res.traffic) res = res.traffic;
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        set('tr-online', res.online || 0);
+        set('tr-rps', res.rps || 0);
+        set('tr-60', res.last60Total || 0);
+        set('tr-peak', res.peakPerSec || 0);
+        const peak = Math.max(1, res.peakPerSec || 1);
+        const bars = $('#traffic-bars');
+        if (bars) {
+          bars.innerHTML = (res.last60 || []).map((v) => {
+            const h = v > 0 ? Math.max(4, Math.round((v / peak) * 62)) : 2;
+            return `<i style="height:${h}px;opacity:${v > 0 ? 1 : 0.4};" title="${v} 次/秒"></i>`;
+          }).join('');
+        }
+        const meta = $('#traffic-meta');
+        if (meta) {
+          const q = res.queue || {};
+          const eps = (res.endpoints || []).map((e) => `${e.path} ×${e.count}`).join(' · ');
+          meta.innerHTML = `累计请求 ${res.total || 0} · 队列 1v1:${q['1v1'] || 0} / 2v2:${q['2v2'] || 0} · 进行中对局 ${res.activeMatches || 0}<br>热门接口：${escH(eps || '暂无')}`;
+        }
+      } catch (e) { /* ignore */ }
+    },
+
+    lockAdmin(msg) {
+      this.adminKey = '';
+      try { sessionStorage.removeItem('sk_admin_key'); } catch (e) { /* ignore */ }
+      this.closeAdminConsole();
+      const gate = $('#admin-gate');
+      if (gate) gate.classList.add('hidden');
+      toast(msg || '管理员密钥已失效', 'bad');
+    },
+
+    async adminBan(name, reason, days) {
+      const res = await Net.adminBan(this.adminKey, name, reason, days);
+      if (res && res.ok) {
+        this.adminMsg(`已封禁 ${res.name}：${res.ban && res.ban.permanent ? '永久' : (days + ' 天')}`, false);
+        toast(`已封禁 ${res.name}`, 'good');
+      } else if (res && res.status === 401) this.lockAdmin();
+      else this.adminMsg((res && res.message) || '封禁失败', true);
+      this.adminLoadPlayers(); this.adminLoadTraffic();
+    },
+
+    async adminUnban(name) {
+      const res = await Net.adminUnban(this.adminKey, name);
+      if (res && res.ok) { this.adminMsg(`已解封 ${res.name}`, false); toast(`已解封 ${res.name}`, 'good'); }
+      else if (res && res.status === 401) this.lockAdmin();
+      else this.adminMsg((res && res.message) || '解封失败', true);
+      this.adminLoadPlayers(); this.adminLoadTraffic();
+    },
+
+    async adminKick(name, reason) {
+      const res = await Net.adminKick(this.adminKey, name, reason || '被管理员移出战场');
+      if (res && res.ok) {
+        this.adminMsg(`已把 ${res.name || name} 踢出战场`, false);
+        toast(`已踢出 ${res.name || name}`, 'good');
+      } else if (res && res.status === 401) this.lockAdmin();
+      else this.adminMsg((res && res.message) || '踢人失败', true);
+      this.adminLoadPlayers(); this.adminLoadTraffic();
+    }
+  };
+
+  /* 特殊点规则达成后才调用：显示左上角管理员密码输入框 */
+  function unlockAdminGate() {
+    const gate = $('#admin-gate');
+    if (!gate) return;
+    gate.classList.remove('hidden');
+    const msg = $('#admin-gate-msg');
+    if (msg) msg.textContent = '';
+    const inp = $('#admin-pass-input');
+    if (inp) {
+      let saved = '';
+      try { saved = sessionStorage.getItem('sk_admin_key') || ''; } catch (e) { /* ignore */ }
+      inp.value = saved;
+      if (window.innerWidth > 640) setTimeout(() => inp.focus(), 40);
+    }
+    toast('管理员入口已开启：在左上角输入管理员密码 🔐', 'good');
+    flashScreen();
+  }
+
+  function setupMultiplayerUI() {
+    try { MP.adminKey = sessionStorage.getItem('sk_admin_key') || ''; } catch (e) { MP.adminKey = ''; }
+    const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+
+    on('#btn-mode-lobby', 'click', () => MP.useLobby());
+    on('#btn-mode-solo', 'click', () => MP.useSolo());
+    on('#btn-pvp', 'click', () => MP.togglePvp());
+    on('#btn-chat', 'click', () => MP.toggleChat());
+    on('#btn-chat-close', 'click', () => MP.toggleChat(false));
+    on('#btn-chat-send', 'click', () => { const inp = $('#chat-input'); if (inp) MP.sendChat(inp.value); });
+    on('#chat-input', 'keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); MP.sendChat(e.target.value); }
+    });
+    on('#btn-mode-solo', 'pointerdown', (e) => e.stopPropagation());
+
+    // 匹配弹窗
+    $$('[data-match-mode]').forEach((b) => b.addEventListener('click', () => MP.queueJoin(b.dataset.matchMode)));
+    on('#btn-match-cancel', 'click', () => { if (MP.queue) MP.queueCancel(); MP.matchOpen = false; hideModal('modal-match'); });
+
+    // 管理员入口（只在规则触发后可见）
+    on('#btn-admin-pass', 'click', async () => {
+      const inp = $('#admin-pass-input');
+      const msg = $('#admin-gate-msg');
+      if (msg) { msg.style.color = '#ffd98a'; msg.textContent = '校验中…'; }
+      let r;
+      try { r = await MP.adminCheck(inp ? inp.value : ''); } catch (e) { r = { ok: false, message: '网络异常，校验失败' }; }
+      if (r.ok) {
+        if (msg) msg.textContent = '';
+        const gate = $('#admin-gate'); if (gate) gate.classList.add('hidden');
+        MP.openAdminConsole();
+        toast('管理员控制台已接入 ⚙', 'good');
+      } else if (msg) {
+        msg.style.color = '#ff8f9c';
+        msg.textContent = r.message || '密码不对';
+      }
+    });
+    on('#admin-pass-input', 'keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); const b = $('#btn-admin-pass'); if (b) b.click(); }
+    });
+
+    // 管理员控制台
+    on('#btn-admin-close', 'click', () => MP.closeAdminConsole());
+    $$('.atab').forEach((b) => b.addEventListener('click', () => MP.switchAdminTab(b.dataset.atab)));
+    on('#adm-btn-refresh', 'click', () => { MP.adminLoadPlayers(); MP.adminLoadTraffic(); });
+    on('#adm-btn-ban', 'click', () => {
+      const name = ($('#adm-name') && $('#adm-name').value || '').trim();
+      if (!name) { MP.adminMsg('先填玩家昵称', true); return; }
+      const days = Number(($('#adm-days') && $('#adm-days').value) || 7);
+      const reason = ($('#adm-reason') && $('#adm-reason').value || '').trim() || '违反游戏规则';
+      MP.adminBan(name, reason, days);
+    });
+    on('#adm-btn-unban', 'click', () => {
+      const name = ($('#adm-name') && $('#adm-name').value || '').trim();
+      if (!name) { MP.adminMsg('先填玩家昵称', true); return; }
+      MP.adminUnban(name);
+    });
+    on('#adm-btn-kick', 'click', () => {
+      const name = ($('#adm-name') && $('#adm-name').value || '').trim();
+      if (!name) { MP.adminMsg('先填玩家昵称', true); return; }
+      const reason = ($('#adm-reason') && $('#adm-reason').value || '').trim() || '被管理员移出战场';
+      MP.adminKick(name, reason);
+    });
+    on('#adm-list', 'click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!btn) return;
+      const kickName = btn.getAttribute('data-adm-kick');
+      const banName = btn.getAttribute('data-adm-ban');
+      const unbanName = btn.getAttribute('data-adm-unban');
+      const days = Number(($('#adm-days') && $('#adm-days').value) || 7);
+      const reason = ($('#adm-reason') && $('#adm-reason').value || '').trim() || '违反游戏规则';
+      if (kickName) MP.adminKick(kickName, reason);
+      else if (banName) MP.adminBan(banName, reason, days);
+      else if (unbanName) MP.adminUnban(unbanName);
+    });
+
+    // 测试新角色
+    $$('#test-roles [data-test-role]').forEach((b) => b.addEventListener('click', () => {
+      const kind = b.dataset.testRole;
+      MP.closeAdminConsole();
+      if (S.game) S.game.setTestModel(kind === 'reset' ? 'reset' : kind);
+    }));
+
+    // 防止 HUD 按钮点击传到 canvas
+    ['#admin-gate', '#chat-panel', '#btn-chat', '.mode-bar'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    });
   }
 
   /* ==================== 同步状态 ==================== */
@@ -3108,12 +4097,42 @@
     Music.stop();
     const ov = $('#ban-overlay');
     if (!ov) return;
-    const nameEl = $('#ban-name');
-    const reasonEl = $('#ban-reason');
-    const timeEl = $('#ban-time');
-    if (nameEl) nameEl.textContent = who ? `玩家：${who}` : '该账号已被拦截';
-    if (reasonEl) reasonEl.textContent = info.reason || '违反游戏规则';
-    if (timeEl) timeEl.textContent = info.permanent ? '永久封禁（不可自动解封）' : `封禁至 ${fmtBanTime(info.until)}（到期自动解封）`;
+    const setT = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+    setT('#ban-kicker', 'ACCOUNT BANNED · 封号通知');
+    setT('#ban-title', '账号已被封禁');
+    setT('#ban-reason-label', '封禁原因');
+    setT('#ban-time-label', '解封时间');
+    setT('#ban-tip', '封禁期间无法登录在线模式、无法读写云端存档，也不会出现在排行榜中。到期后自动解封；永久封禁需管理员手动解封。');
+    setT('#ban-name', who ? `玩家：${who}` : '该账号已被拦截');
+    setT('#ban-reason', info.reason || '违反游戏规则');
+    setT('#ban-time', info.permanent ? '永久封禁（不可自动解封）' : `封禁至 ${fmtBanTime(info.until)}（到期自动解封）`);
+    const snd = $('#btn-ban-back'); if (snd) snd.textContent = '返回启动页';
+    ov.classList.remove('hidden');
+    $$('.modal').forEach((m) => m.classList.add('hidden'));
+    if (typeof MP !== 'undefined' && MP.stop) MP.stop();
+  }
+
+  function showKickScreen(data) {
+    const reason = (data && (data.reason || data.message)) || '被管理员移出战场';
+    const who = (S.account && S.account.name) || (data && data.name) || '';
+    S.kicked = true;
+    S.token = '';
+    try { localStorage.removeItem('sk_token'); } catch (e) { /* ignore */ }
+    if (S.game) S.game.paused = true;
+    Music.stop();
+    if (typeof MP !== 'undefined' && MP.stop) MP.stop();
+    const ov = $('#ban-overlay');
+    if (!ov) return;
+    const setT = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+    setT('#ban-kicker', 'KICKED · 移出战场通知');
+    setT('#ban-title', '你已被管理员踢出');
+    setT('#ban-name', who ? `玩家：${who}` : '你已被移出本局');
+    setT('#ban-reason-label', '踢出原因');
+    setT('#ban-reason', reason);
+    setT('#ban-time-label', '当前状态');
+    setT('#ban-time', '已断线 · 未被封号，可重新登录');
+    setT('#ban-tip', '你被管理员移出了战场，本局进度已停止同步；这不是封号，重新登录即可继续。');
+    const btn = $('#btn-ban-back'); if (btn) btn.textContent = '返回启动页重新登录';
     ov.classList.remove('hidden');
     $$('.modal').forEach((m) => m.classList.add('hidden'));
   }
@@ -3131,9 +4150,18 @@
       }
     }
     S.game.applySave(S.save);
+    S.game.specialHits = 0;
+    S.game.specialReadyUntil = 0;
+    S.game.inMatch = false;
+    S.game.match = null;
+    const gateEl = $('#admin-gate'); if (gateEl) gateEl.classList.add('hidden');
+    MP.chatOpen = false;
+    const chatPanel = $('#chat-panel'); if (chatPanel) chatPanel.classList.add('hidden');
+    S.kicked = false;
     showScreen('game');
     S.game.start();
     Music.start();
+    if (S.mode === 'online') MP.start();
     const name = S.mode === 'local' ? (S.save.name || '本地监控员') : ((S.account && S.account.name) || S.save.name || '监控员');
     $('#hud-name').textContent = name;
     $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
@@ -3683,6 +4711,7 @@
       if (document.visibilityState === 'hidden') flushSave();
     });
 
+    setupMultiplayerUI();
     boot();
   }
 
@@ -3697,7 +4726,10 @@
     saveNow,
     enterLocal,
     readLocal,
-    clearLocal
+    clearLocal,
+    MP,
+    unlockAdminGate: () => unlockAdminGate(),
+    openAdminConsole: () => MP.openAdminConsole()
   };
 
   if (document.readyState === 'loading') {
