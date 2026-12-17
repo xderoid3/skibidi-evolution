@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070d" />
 <title>SKIBIDI EVOLUTION · 监控人进化战争</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070c15'/%3E%3Crect x='14' y='22' width='36' height='22' rx='6' fill='%232a3340'/%3E%3Ccircle cx='32' cy='33' r='8' fill='%234fe3ff'/%3E%3Ccircle cx='32' cy='33' r='3.4' fill='%23071018'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="style.css?v=6.6" />
+<link rel="stylesheet" href="style.css?v=6.7" />
 </head>
 <body>
 <div id="app">
@@ -176,7 +176,7 @@
         <div class="section-head">
           <div class="kicker">STEP 02 · LOCK YOUR UNIT</div>
           <h2>选择角色</h2>
-          <p>监控人、音响人现已开放；反寄生战车并入监控人进化线 Stage 4（终点）；电视人后期添加。确认后不可串改。</p>
+          <p>监控人、音响人、<b>泰坦监控人1.0</b>、<b>原型机1号</b>现已开放；反寄生战车并入监控人进化线 Stage 4（终点）；电视人后期添加。确认后不可串改。</p>
         </div>
         <div class="role-list">
           <button class="role-card available" data-role="cameraman">
@@ -187,6 +187,16 @@
           <button class="role-card available speaker" data-role="speakerman">
             <span class="role-icon">🔊</span>
             <span class="role-info"><b>音响人</b><i>可进化 · 三阶段：小型 / 中型 / 大型</i></span>
+            <span class="role-arrow">选择 →</span>
+          </button>
+          <button class="role-card available titan10" data-role="titan10">
+            <span class="role-icon">🛡️</span>
+            <span class="role-info"><b>泰坦监控人1.0</b><i>双形态 · 身高 4m · 持盾盾击 / 空手核心+飞扑</i></span>
+            <span class="role-arrow">选择 →</span>
+          </button>
+          <button class="role-card available proto" data-role="proto1">
+            <span class="role-icon">🚀</span>
+            <span class="role-info"><b>原型机1号</b><i>扩展单位 · 身高 3.2m · 飞行 / 核心（弱于泰坦1.0）</i></span>
             <span class="role-arrow">选择 →</span>
           </button>
           <button class="role-card locked" data-role="tvman">
@@ -216,6 +226,19 @@
           <div class="evo-step spk"><span>STAGE 1</span><b>中型音响人</b><i>HP 200 · 伤害 20</i></div>
           <div class="evo-arrow">→</div>
           <div class="evo-step spk"><span>STAGE 2 · 终点</span><b>大型音响人</b><i>HP 360 · 伤害 34</i></div>
+        </div>
+
+        <div class="evo-label titan10">泰坦监控人1.0 · 可选独立单位（身高 4m · 双形态）</div>
+        <div class="evo-strip titan10-strip">
+          <div class="evo-step titan10"><span>形态 1 · 持盾</span><b>盾牌攻击</b><i>盾击击退 · 减伤 50%</i></div>
+          <div class="evo-arrow">⇄</div>
+          <div class="evo-step titan10"><span>形态 2 · 空手</span><b>手臂普攻</b><i>K 核心 3s 蓝粒子 · L 飞扑</i></div>
+        </div>
+
+        <div class="evo-label proto">原型机1号 · 扩展单位（身高 3.2m · 弱于泰坦1.0）</div>
+        <div class="evo-strip proto-strip">
+          <div class="evo-step proto"><span>技能 1 · K</span><b>核心喷射</b><i>3 秒正前方伤害 + 蓝色粒子</i></div>
+          <div class="evo-step proto"><span>技能 2 · L</span><b>固定高度飞行</b><i>6 秒 · 闪避部分攻击 · 期间禁攻击/技能</i></div>
         </div>
 
         <div class="evo-label dim">泰坦线 · 仅预告（后续版本开放，当前不可进化）</div>
@@ -261,6 +284,7 @@
         <div class="hud-actions">
           <button class="icon-btn quality-btn" id="btn-quality" title="切换画质">高画质</button>
           <button class="icon-btn" id="btn-leaderboard" title="排行榜">🏆</button>
+          <button class="icon-btn" id="btn-view" title="切换第一 / 第三人称（V）">🎥</button>
           <button class="icon-btn" id="btn-help" title="操作说明">❓</button>
           <button class="icon-btn" id="btn-pvp" title="是否和敌人玩家打架">⚔</button>
           <button class="icon-btn" id="btn-music" title="背景音乐《双王》开/关">🎵</button>
@@ -282,7 +306,17 @@
         <div class="joy-base"><div class="joy-knob" id="joy-knob"></div></div>
       </div>
 
+      <div class="fp-crosshair hidden" id="fp-crosshair"><i></i><i></i></div>
+
       <div class="hud-bottom-right">
+        <div class="hud-extra">
+          <button class="action-btn form hidden" id="btn-form">
+            <span class="icon">✊</span><span class="label">切空手</span>
+          </button>
+          <button class="action-btn skill2 hidden" id="btn-skill2">
+            <span class="icon">🦘</span><span class="label">飞扑</span><i class="cd" id="skill2-cd"></i>
+          </button>
+        </div>
         <button class="action-btn skill" id="btn-skill">
           <span class="icon">💥</span><span class="label">闪光</span><i class="cd" id="skill-cd"></i>
         </button>
@@ -385,8 +419,10 @@
       <button class="close-btn" data-close="modal-help">✕</button>
     </div>
     <ul class="help-list">
-      <li><b>电脑</b>：WASD / 方向键移动，拖动鼠标转视角，滚轮拉近拉远，J 或空格普攻，K 释放技能（监控人进化到反寄生战车后：普攻=子弹，K=激光）。</li>
-      <li><b>手机</b>：左半屏拖动出现摇杆移动，右半屏拖动转视角，右下角按钮普攻 / 技能。</li>
+      <li><b>电脑</b>：WASD / 方向键移动，拖动鼠标转视角，滚轮拉近拉远，J 或空格普攻，K 释放技能 1，L 释放技能 2，F 切换泰坦形态，<b>V 切换第一 / 第三人称</b>（右上角 🎥 也能切）。</li>
+      <li><b>手机</b>：左半屏拖动出现摇杆移动，右半屏拖动转视角，右下角按钮普攻 / 技能；多技能角色会多出「技能 2」「切形态」按钮，右上角 🎥 切换第一 / 第三人称。</li>
+      <li><b>泰坦监控人1.0（身高 4m）</b>：HP 1800 · 伤害 72。双形态：<b>形态1持盾</b>——普攻盾牌攻击（击退、眩晕），持盾时减伤 50%，核心/飞扑锁定；<b>形态2空手</b>——普攻手臂攻击，K 核心喷射（3 秒正前方持续伤害 + 蓝色粒子，冷却 9 秒），L 飞扑（冲向 16m 内最近敌人，落地范围伤害并眩晕，冷却 7 秒）。按 F 或「切空手 / 切持盾」按钮切换形态。</li>
+      <li><b>原型机1号（身高 3.2m · 扩展单位）</b>：弱于泰坦监控人1.0，HP 900 · 伤害 36。普攻手臂攻击；K 核心喷射（3 秒正前方持续伤害 + 蓝色粒子）；L 飞行——升空到固定高度巡航 6 秒、不能自由控制高度，飞行期间不能攻击且禁用其它技能，可闪避地面近战和部分远程攻击，冷却 10 秒。</li>
       <li><b>监控人线</b>：小监控人 → 中型监控人 → 大型监控人 → 蜘蛛监控人 → <b>反寄生战车</b>（终点，监控研发的终极装甲载具）。</li>
       <li><b>音响人线</b>：小型音响人 → 中型音响人 → 大型音响人（终点，四单元主音响头 + 双肩扬声器 + 功放背包）。</li>
       <li><b>反寄生战车（监控人 Stage 4 终点）</b>：黑色四轮装甲车 + 青蓝发光环激光炮塔，HP 760、伤害 38、移速 5.5。普攻双联机炮发射子弹，自动瞄准 26 米内最近敌人；技能 K 发射直线贯穿青蓝激光（射程 26 米、范围眩晕 1.6 秒，冷却 9 秒）。</li>
@@ -475,6 +511,8 @@
     <div class="admin-pane hidden" id="apane-test">
       <p class="match-sub">仅在本机预览模型，<b>不会写入存档、不会改变你的真实角色</b>。选一个点完自动回到游戏。</p>
       <div class="test-roles" id="test-roles">
+        <button data-test-role="titan10">泰坦监控人1.0（新）</button>
+        <button data-test-role="proto1">原型机1号（新）</button>
         <button data-test-role="titanMonitor">泰坦监控人3.0 初代</button>
         <button data-test-role="titanTV">泰坦电视2.5</button>
         <button data-test-role="titanDamaged">泰坦监控2.5 超战损</button>
@@ -505,6 +543,6 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="config.js"></script>
-<script src="game.js?v=6.6"></script>
+<script src="game.js?v=6.7"></script>
 </body>
 </html>

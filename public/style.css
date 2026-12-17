@@ -2234,3 +2234,108 @@ body.touch .hud-tip { display: none; }
   .admin-gate .kicker { font-size: 9px; }
   .admin-gate-msg { font-size: 12px; }
 }
+
+/* ==================== v6.7 泰坦监控人1.0 / 原型机1号 / 视角切换 ==================== */
+.role-card.titan10.available:hover {
+  border-color: #ffc857;
+  box-shadow: 0 0 34px rgba(255, 200, 87, 0.16);
+}
+.role-card.titan10 .role-arrow { color: #ffc857; }
+.role-card.titan10 .role-icon { filter: drop-shadow(0 0 8px rgba(79, 227, 255, 0.6)); }
+.role-card.proto.available:hover {
+  border-color: #9fd8ff;
+  box-shadow: 0 0 34px rgba(159, 216, 255, 0.16);
+}
+.role-card.proto .role-arrow { color: #9fd8ff; }
+.role-card.proto .role-icon { filter: drop-shadow(0 0 8px rgba(159, 216, 255, 0.55)); }
+
+.evo-label.titan10 { color: #ffc857; }
+.evo-label.proto { color: #9fd8ff; }
+.evo-strip.titan10-strip,
+.evo-strip.proto-strip {
+  margin-top: 10px;
+  padding-top: 0;
+  grid-template-columns: 1fr auto 1fr;
+}
+.evo-strip.proto-strip { grid-template-columns: 1fr 1fr; }
+.evo-step.titan10 {
+  border-color: rgba(255, 200, 87, 0.42);
+  background: linear-gradient(160deg, rgba(34, 28, 12, 0.72), rgba(6, 12, 20, 0.85));
+}
+.evo-step.titan10 span { color: #ffc857; }
+.evo-step.titan10 b { color: #ffe6a6; }
+.evo-step.proto {
+  border-color: rgba(159, 216, 255, 0.42);
+  background: linear-gradient(160deg, rgba(12, 28, 44, 0.82), rgba(6, 12, 20, 0.85));
+}
+.evo-step.proto span { color: #9fd8ff; }
+.evo-step.proto b { color: #e2f5ff; }
+
+.hud-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.action-btn.skill2 {
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(circle at 35% 30%, #ffe6a1, #a96c0c 72%);
+  box-shadow: 0 0 24px rgba(255, 200, 87, 0.32), inset 0 2px 4px rgba(255, 255, 255, 0.24);
+}
+.action-btn.form {
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(circle at 35% 30%, #a8ccff, #2f4d86 72%);
+  box-shadow: 0 0 24px rgba(159, 216, 255, 0.3), inset 0 2px 4px rgba(255, 255, 255, 0.22);
+}
+.action-btn.skill2 .icon,
+.action-btn.form .icon { font-size: 20px; }
+.action-btn.skill2 .label,
+.action-btn.form .label { font-size: 9px; letter-spacing: 0.06em; color: #0b1018; }
+.action-btn.locked { opacity: 0.4; filter: grayscale(0.45); }
+
+.icon-btn.active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 14px rgba(79, 227, 255, 0.22);
+}
+
+.fp-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0.88;
+}
+.fp-crosshair i {
+  position: absolute;
+  background: #9ff4ff;
+  box-shadow: 0 0 8px rgba(79, 227, 255, 0.85);
+}
+.fp-crosshair i:first-child { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+.fp-crosshair i:last-child { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+
+@media (max-width: 420px) {
+  .action-btn.skill2,
+  .action-btn.form { width: 54px; height: 54px; }
+  .action-btn.skill2 .icon,
+  .action-btn.form .icon { font-size: 17px; }
+  .action-btn.skill2 .label,
+  .action-btn.form .label { font-size: 8px; }
+  .hud-extra { gap: 7px; }
+}
+
+/* 选角页移动端：防止横向滚动条撑爆 grid 列宽 */
+.role-wrap > * { min-width: 0; }
+.role-side { min-width: 0; }
+@media (max-width: 900px) {
+  .role-wrap { grid-template-columns: minmax(0, 1fr); }
+  .role-side .evo-strip { max-width: 100%; }
+}

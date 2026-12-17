@@ -25,6 +25,14 @@
   const CHARIOT_STAGES = [
     { name: '反寄生战车', short: '战车', scale: 1.08, hp: 760, dmg: 38, speed: 5.5, xpNext: null, radius: 1.02 }
   ];
+  // 泰坦监控人1.0：可选独立单位，双形态（持盾 / 空手），身高 4m
+  const TITAN10_STAGES = [
+    { name: '泰坦监控人1.0', short: '泰坦1.0', scale: 1.0, hp: 1800, dmg: 72, speed: 5.6, xpNext: null, radius: 1.18 }
+  ];
+  // 原型机1号：扩展型可选单位，弱于泰坦监控人1.0，身高 3.2m
+  const PROTOTYPE1_STAGES = [
+    { name: '原型机1号', short: '原型机', scale: 0.8, hp: 900, dmg: 36, speed: 5.3, xpNext: null, radius: 0.88 }
+  ];
   // 泰坦线：仅为预告，不在当前可玩进化链里
   const TITAN_PREVIEW = [
     { name: '泰坦监控人3.0 初代', tag: '预告' },
@@ -32,12 +40,14 @@
     { name: '泰坦监控2.5「无力以赴」· 超战损', tag: '预告' }
   ];
   function normalizeRole(role) {
-    if (role === 'speakerman' || role === 'chariot') return role;
+    if (role === 'speakerman' || role === 'chariot' || role === 'titan10' || role === 'proto1') return role;
     return 'cameraman';
   }
   function roleStages(role) {
     if (role === 'speakerman') return SPEAKERMAN_STAGES;
     if (role === 'chariot') return CHARIOT_STAGES;
+    if (role === 'titan10') return TITAN10_STAGES;
+    if (role === 'proto1') return PROTOTYPE1_STAGES;
     return CAMERAMAN_STAGES;
   }
   function maxStageOf(role) { return roleStages(role).length - 1; }
@@ -50,7 +60,7 @@
     return 'cameraman';
   }
   function stageData(stage, role) {
-    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman' || role === 'chariot') ? role : currentRoleHint();
+    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman' || role === 'chariot' || role === 'titan10' || role === 'proto1') ? role : currentRoleHint();
     const arr = roleStages(rr);
     return arr[clamp(Number(stage) || 0, 0, arr.length - 1)];
   }
@@ -61,7 +71,7 @@
     balanced: { label: '均衡', pr: 1.5, shadow: true, shadowSize: 512, particles: 0.6, fogFar: 74, starCount: 380 },
     low: { label: '省电', pr: 1, shadow: false, shadowSize: 256, particles: 0.3, fogFar: 60, starCount: 180 }
   };
-  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人', chariot: '反寄生战车' };
+  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人', chariot: '反寄生战车', titan10: '泰坦监控人1.0', proto1: '原型机1号' };
   const FACTION_NAMES = { alliance: '联盟', empire: '帝国' };
   const SKILL_CD = 9;
   const AUTO_SAVE = 15;
@@ -72,7 +82,9 @@
     '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车',
     '音响人线：小型 → 中型 → 大型（终点）',
     '反寄生战车是监控人研发的终极形态：普攻连射子弹，按 K 发射贯穿激光',
-    '泰坦线只是预告，当前版本不可进化',
+    '泰坦监控人1.0：F 切换持盾/空手形态，空手形态 K 核心喷射、L 飞扑',
+    '原型机1号：L 飞行（固定高度、期间禁攻击），K 核心喷射 3 秒',
+    '按 V 随时切换第一人称 / 第三人称视角',
     '中型马桶人只在中等/大型阶段刷新，击杀 +100 能量',
     '右上角 🎵 开关《双王》BGM，🔊 是音效总开关'
   ];
@@ -1565,6 +1577,300 @@
   }
 
   /* ==================== 角色预览渲染器 ==================== */
+  /* ==================== 泰坦监控人1.0 / 原型机1号 模型 ==================== */
+  function fitModelHeight(g, target) {
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(g);
+    const h = Math.max(0.001, box.max.y - box.min.y);
+    const s = target / h;
+    g.scale.multiplyScalar(s);
+    g.updateMatrixWorld(true);
+    return s;
+  }
+
+  function modelCoreHeight(g, core) {
+    g.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    if (core) core.getWorldPosition(v);
+    return v.y;
+  }
+
+  /** 泰坦监控人1.0：黑风衣装甲 + 蓝色能量核心 + 背部喷气背包 + 肩部监控头 + 防暴盾牌（身高 4m） */
+  function createTitan10() {
+    const g = new THREE.Group();
+    const refs = { titan10: true, jetFlames: [] };
+    const coat = new THREE.MeshStandardMaterial({ color: 0x12161e, roughness: 0.78, metalness: 0.28 });
+    const armor = new THREE.MeshStandardMaterial({ color: 0x2b323e, roughness: 0.42, metalness: 0.78 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x6d7887, roughness: 0.34, metalness: 0.88 });
+    const black = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.55, metalness: 0.55 });
+    const coreMat = new THREE.MeshStandardMaterial({ color: 0x0b3b48, emissive: 0x4fe3ff, emissiveIntensity: 2.3, roughness: 0.16 });
+    const lensMat = new THREE.MeshStandardMaterial({ color: 0x06202b, emissive: 0x5fe8ff, emissiveIntensity: 2.1, roughness: 0.12 });
+    const shieldMat = new THREE.MeshStandardMaterial({ color: 0x1a2029, roughness: 0.38, metalness: 0.82 });
+    const shieldGlow = new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.9 });
+    refs.coreMat = coreMat;
+    refs.lensMat = lensMat;
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 1.34, 0);
+      addBox(leg, 0.32, 0.58, 0.36, 0, -0.3, 0, armor);
+      addBox(leg, 0.36, 0.2, 0.4, 0, -0.6, 0.03, steel);
+      addBox(leg, 0.27, 0.54, 0.31, 0, -0.9, 0, coat);
+      addBox(leg, 0.05, 0.34, 0.03, 0, -0.9, 0.17, coreMat);
+      addBox(leg, 0.37, 0.17, 0.55, 0, -1.23, 0.09, black);
+      addBox(leg, 0.39, 0.05, 0.57, 0, -1.31, 0.09, steel);
+      addBox(leg, 0.09, 0.32, 0.4, x < 0 ? -0.18 : 0.18, -0.32, 0, steel);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.26, 'legL');
+    buildLeg(0.26, 'legR');
+
+    addBox(g, 0.7, 0.25, 0.44, 0, 1.38, 0, black);
+    addBox(g, 0.24, 0.32, 0.07, -0.31, 1.28, 0.21, coat).rotation.z = 0.2;
+    addBox(g, 0.24, 0.32, 0.07, 0.31, 1.28, 0.21, coat).rotation.z = -0.2;
+    addBox(g, 0.74, 0.07, 0.48, 0, 1.52, 0, steel);
+
+    const torso = new THREE.Group();
+    torso.position.set(0, 1.56, 0);
+    g.add(torso);
+    refs.torso = torso;
+
+    // 躯干重甲
+    addBox(torso, 0.64, 0.32, 0.44, 0, 0.14, 0, black);
+    addBox(torso, 0.96, 0.7, 0.58, 0, 0.6, 0, armor);
+    addBox(torso, 0.36, 0.52, 0.065, -0.28, 0.64, 0.3, coat).rotation.y = 0.12;
+    addBox(torso, 0.36, 0.52, 0.065, 0.28, 0.64, 0.3, coat).rotation.y = -0.12;
+    addBox(torso, 0.98, 0.08, 0.6, 0, 0.92, 0, steel);
+    addBox(torso, 0.64, 0.08, 0.6, 0, 0.3, 0, black);
+    // 黑色风衣下摆（后摆 + 两侧摆）
+    addBox(torso, 0.86, 0.92, 0.1, 0, -0.42, -0.27, coat);
+    addBox(torso, 0.22, 0.82, 0.36, -0.47, -0.34, -0.04, coat).rotation.z = -0.08;
+    addBox(torso, 0.22, 0.82, 0.36, 0.47, -0.34, -0.04, coat).rotation.z = 0.08;
+
+    // 蓝色能量核心
+    const core = new THREE.Mesh(GEO.sphere, coreMat);
+    core.scale.set(0.3, 0.3, 0.3);
+    core.position.set(0, 0.62, 0.33);
+    torso.add(core);
+    const coreRing = new THREE.Mesh(GEO.ringLens, steel);
+    coreRing.scale.set(0.56, 0.56, 0.56);
+    coreRing.position.set(0, 0.62, 0.34);
+    torso.add(coreRing);
+    const coreRing2 = new THREE.Mesh(GEO.ringLens, coreMat);
+    coreRing2.scale.set(0.7, 0.7, 0.35);
+    coreRing2.position.set(0, 0.62, 0.32);
+    torso.add(coreRing2);
+    refs.core = core;
+
+    // 背包 + 喷气推进器
+    addBox(torso, 0.68, 0.6, 0.28, 0, 0.64, -0.42, black);
+    addBox(torso, 0.44, 0.2, 0.12, 0, 0.82, -0.58, steel);
+    [-0.24, 0.24].forEach((tx) => {
+      const th = addCyl(torso, 0.11, 0.36, tx, 0.3, -0.54, armor);
+      th.rotation.x = 0.2;
+      addCyl(torso, 0.085, 0.09, tx, 0.11, -0.57, steel).rotation.x = 0.2;
+      const jet = new THREE.Mesh(GEO.cone, new THREE.MeshBasicMaterial({ color: 0x69eaff, transparent: true, opacity: 0.72 }));
+      jet.scale.set(0.23, 0.44, 0.23);
+      jet.position.set(tx, -0.03, -0.58);
+      jet.rotation.x = Math.PI + 0.2;
+      torso.add(jet);
+      refs.jetFlames.push(jet);
+    });
+
+    // 头：大型监控镜头 + 两侧监控头
+    addCyl(torso, 0.12, 0.14, 0, 1.0, 0, black);
+    const head = new THREE.Group();
+    head.position.set(0, 1.1, 0.03);
+    torso.add(head);
+    refs.head = head;
+    addBox(head, 0.62, 0.46, 0.74, 0, 0.02, 0.02, armor);
+    addBox(head, 0.66, 0.08, 0.78, 0, 0.27, 0.02, coat);
+    addBox(head, 0.64, 0.09, 0.76, 0, -0.22, 0.02, black);
+    addCyl(head, 0.2, 0.26, 0, 0.02, 0.44, black, Math.PI / 2);
+    addCyl(head, 0.16, 0.035, 0, 0.02, 0.58, lensMat, Math.PI / 2);
+    const hr = new THREE.Mesh(GEO.ringLens, steel);
+    hr.scale.set(0.42, 0.42, 0.42);
+    hr.position.set(0, 0.02, 0.575);
+    head.add(hr);
+    addBox(head, 0.26, 0.055, 0.04, 0, -0.14, 0.4, coreMat);
+    // 肩部监控头副炮
+    [-1, 1].forEach((sx) => {
+      const cam = new THREE.Group();
+      cam.position.set(sx * 0.46, 0.5, -0.02);
+      head.add(cam);
+      addBox(cam, 0.26, 0.22, 0.36, 0, 0, 0, black);
+      addCyl(cam, 0.075, 0.16, 0, 0, 0.18, steel, Math.PI / 2);
+      addCyl(cam, 0.055, 0.035, 0, 0, 0.27, lensMat, Math.PI / 2);
+    });
+    addCyl(head, 0.018, 0.36, -0.22, 0.47, -0.22, steel);
+    addCyl(head, 0.018, 0.28, 0.22, 0.42, -0.22, steel);
+    addBox(head, 0.14, 0.14, 0.14, -0.22, 0.66, -0.22, lensMat);
+    addBox(head, 0.12, 0.12, 0.12, 0.22, 0.58, -0.22, coreMat);
+
+    function buildArm(x, key) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 0.84, 0);
+      addBox(arm, 0.28, 0.48, 0.3, 0, -0.25, 0, armor);
+      addBox(arm, 0.32, 0.17, 0.34, 0, -0.52, 0, steel);
+      addBox(arm, 0.32, 0.46, 0.34, 0, -0.8, 0, coat);
+      addBox(arm, 0.065, 0.36, 0.03, 0, -0.8, 0.185, coreMat);
+      addBox(arm, 0.28, 0.22, 0.3, 0, -1.12, 0.01, steel);
+      // 肩甲
+      const pad = new THREE.Group();
+      pad.position.set(x < 0 ? -0.1 : 0.1, 0.17, 0);
+      addBox(pad, 0.48, 0.24, 0.58, 0, 0.02, 0, steel);
+      addBox(pad, 0.52, 0.2, 0.62, 0, -0.15, 0, armor);
+      addBox(pad, 0.44, 0.06, 0.54, 0, 0.17, 0, coreMat);
+      addBox(pad, 0.055, 0.16, 0.32, x < 0 ? -0.23 : 0.23, 0.06, 0, shieldGlow);
+      arm.add(pad);
+      torso.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.68, 'armL');
+    buildArm(0.68, 'armR');
+
+    // 左臂防暴盾牌（形态 1 可见；形态 2 隐藏）
+    const shield = new THREE.Group();
+    shield.position.set(-0.08, -0.68, 0.42);
+    refs.armL.add(shield);
+    refs.shield = shield;
+    const sb = addBox(shield, 1.18, 1.62, 0.14, 0, 0, 0, shieldMat);
+    addBox(shield, 1.28, 0.14, 0.2, 0, 0.64, 0.02, steel);
+    addBox(shield, 1.28, 0.14, 0.2, 0, -0.64, 0.02, steel);
+    addBox(shield, 0.12, 1.3, 0.18, -0.52, 0, 0.02, steel);
+    addBox(shield, 0.12, 1.3, 0.18, 0.52, 0, 0.02, steel);
+    addBox(shield, 0.86, 0.07, 0.04, 0, 0.42, 0.085, shieldGlow);
+    addBox(shield, 0.86, 0.07, 0.04, 0, -0.42, 0.085, shieldGlow);
+    addBox(shield, 0.07, 0.78, 0.04, 0, 0, 0.085, shieldGlow);
+    const shieldCore = new THREE.Mesh(GEO.ringLens, shieldGlow);
+    shieldCore.scale.set(0.5, 0.5, 0.3);
+    shieldCore.position.set(0, 0, 0.09);
+    shieldCore.rotation.x = Math.PI / 2;
+    shield.add(shieldCore);
+    sb.castShadow = false;
+
+    fitModelHeight(g, 4.0);
+    refs.coreHeight = modelCoreHeight(g, core);
+    g.userData.refs = refs;
+    g.userData.kind = 'titan10';
+    return g;
+  }
+
+  /** 原型机1号：轻量白灰装甲 + 胸口核心 + 喷气飞行背包（身高 3.2m，弱于泰坦监控人1.0） */
+  function createProto1() {
+    const g = new THREE.Group();
+    const refs = { proto1: true, jetFlames: [] };
+    const plate = new THREE.MeshStandardMaterial({ color: 0xd4dde6, roughness: 0.34, metalness: 0.52 });
+    const gray = new THREE.MeshStandardMaterial({ color: 0x7f8b9b, roughness: 0.45, metalness: 0.68 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x202731, roughness: 0.55, metalness: 0.6 });
+    const coreMat = new THREE.MeshStandardMaterial({ color: 0x0b3b48, emissive: 0x4fe3ff, emissiveIntensity: 2.2, roughness: 0.16 });
+    const lensMat = new THREE.MeshStandardMaterial({ color: 0x06202b, emissive: 0x5fe8ff, emissiveIntensity: 2.0, roughness: 0.12 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.95 });
+    refs.coreMat = coreMat;
+    refs.lensMat = lensMat;
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 1.3, 0);
+      addBox(leg, 0.26, 0.56, 0.3, 0, -0.3, 0, plate);
+      addBox(leg, 0.3, 0.15, 0.34, 0, -0.58, 0.02, gray);
+      addBox(leg, 0.23, 0.54, 0.27, 0, -0.88, 0, dark);
+      addBox(leg, 0.045, 0.32, 0.025, 0, -0.88, 0.15, coreMat);
+      addBox(leg, 0.32, 0.15, 0.46, 0, -1.2, 0.07, dark);
+      addBox(leg, 0.34, 0.055, 0.48, 0, -1.28, 0.07, plate);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.22, 'legL');
+    buildLeg(0.22, 'legR');
+
+    addBox(g, 0.58, 0.22, 0.4, 0, 1.36, 0, dark);
+    addBox(g, 0.62, 0.065, 0.44, 0, 1.49, 0, plate);
+
+    const torso = new THREE.Group();
+    torso.position.set(0, 1.54, 0);
+    g.add(torso);
+    refs.torso = torso;
+    addBox(torso, 0.52, 0.28, 0.38, 0, 0.13, 0, dark);
+    addBox(torso, 0.8, 0.66, 0.52, 0, 0.6, 0, plate);
+    addBox(torso, 0.32, 0.46, 0.06, -0.24, 0.64, 0.27, gray).rotation.y = 0.1;
+    addBox(torso, 0.32, 0.46, 0.06, 0.24, 0.64, 0.27, gray).rotation.y = -0.1;
+    addBox(torso, 0.82, 0.075, 0.54, 0, 0.9, 0, gray);
+    addBox(torso, 0.52, 0.075, 0.54, 0, 0.3, 0, dark);
+
+    const core = new THREE.Mesh(GEO.sphere, coreMat);
+    core.scale.set(0.25, 0.25, 0.25);
+    core.position.set(0, 0.62, 0.3);
+    torso.add(core);
+    const ring = new THREE.Mesh(GEO.ringLens, gray);
+    ring.scale.set(0.46, 0.46, 0.46);
+    ring.position.set(0, 0.62, 0.3);
+    torso.add(ring);
+    refs.core = core;
+
+    // 喷气飞行背包 + 展开翼片
+    addBox(torso, 0.58, 0.54, 0.24, 0, 0.64, -0.38, dark);
+    addBox(torso, 0.36, 0.18, 0.1, 0, 0.82, -0.52, plate);
+    addBox(torso, 0.06, 0.52, 0.42, -0.45, 0.68, -0.38, gray).rotation.z = 0.3;
+    addBox(torso, 0.06, 0.52, 0.42, 0.45, 0.68, -0.38, gray).rotation.z = -0.3;
+    [-0.2, 0.2].forEach((tx) => {
+      addCyl(torso, 0.095, 0.32, tx, 0.3, -0.5, gray).rotation.x = 0.2;
+      addCyl(torso, 0.075, 0.08, tx, 0.13, -0.53, coreMat).rotation.x = 0.2;
+      const flame = new THREE.Mesh(GEO.cone, new THREE.MeshBasicMaterial({ color: 0x7cecff, transparent: true, opacity: 0.85 }));
+      flame.scale.set(0.24, 0.85, 0.24);
+      flame.position.set(tx, -0.2, -0.58);
+      flame.rotation.x = Math.PI + 0.24;
+      flame.visible = false;
+      torso.add(flame);
+      refs.jetFlames.push(flame);
+    });
+
+    // 头：单监控镜头
+    addCyl(torso, 0.1, 0.12, 0, 0.96, 0, dark);
+    const head = new THREE.Group();
+    head.position.set(0, 1.06, 0.02);
+    torso.add(head);
+    refs.head = head;
+    addBox(head, 0.5, 0.4, 0.62, 0, 0.02, 0.02, plate);
+    addBox(head, 0.54, 0.065, 0.66, 0, 0.23, 0.02, gray);
+    addCyl(head, 0.165, 0.22, 0, 0.02, 0.38, dark, Math.PI / 2);
+    addCyl(head, 0.13, 0.03, 0, 0.02, 0.5, lensMat, Math.PI / 2);
+    const hr = new THREE.Mesh(GEO.ringLens, gray);
+    hr.scale.set(0.34, 0.34, 0.34);
+    hr.position.set(0, 0.02, 0.495);
+    head.add(hr);
+    addBox(head, 0.2, 0.045, 0.035, 0, -0.12, 0.34, glow);
+    addCyl(head, 0.014, 0.28, -0.17, 0.38, -0.17, gray);
+    addCyl(head, 0.014, 0.22, 0.17, 0.34, -0.17, gray);
+
+    function buildArm(x, key) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 0.82, 0);
+      addBox(arm, 0.24, 0.44, 0.26, 0, -0.23, 0, plate);
+      addBox(arm, 0.28, 0.14, 0.3, 0, -0.48, 0, gray);
+      addBox(arm, 0.26, 0.44, 0.28, 0, -0.75, 0, dark);
+      addBox(arm, 0.055, 0.32, 0.025, 0, -0.75, 0.155, coreMat);
+      addBox(arm, 0.25, 0.2, 0.26, 0, -1.04, 0.01, plate);
+      const pad = new THREE.Group();
+      pad.position.set(x < 0 ? -0.08 : 0.08, 0.16, 0);
+      addBox(pad, 0.4, 0.2, 0.48, 0, 0.02, 0, plate);
+      addBox(pad, 0.44, 0.16, 0.52, 0, -0.13, 0, gray);
+      addBox(pad, 0.05, 0.12, 0.28, x < 0 ? -0.2 : 0.2, 0.07, 0, glow);
+      arm.add(pad);
+      torso.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.56, 'armL');
+    buildArm(0.56, 'armR');
+
+    fitModelHeight(g, 3.2);
+    refs.coreHeight = modelCoreHeight(g, core);
+    g.userData.refs = refs;
+    g.userData.kind = 'proto1';
+    return g;
+  }
+
   const Preview = {
     inited: false,
     running: false,
@@ -1649,7 +1955,15 @@
       if (this.group) this.scene.remove(this.group);
       try {
         if (r === 'speakerman') this.group = createSpeakerman(1);
-        else if (r === 'chariot') {
+        else if (r === 'titan10') {
+          this.group = createTitan10();
+          this.group.scale.setScalar(0.36);
+          this.group.position.y = 0.28;
+        } else if (r === 'proto1') {
+          this.group = createProto1();
+          this.group.scale.setScalar(0.36);
+          this.group.position.y = 0.42;
+        } else if (r === 'chariot') {
           this.group = createAntiParasiteChariot();
           this.group.scale.setScalar(0.45);
           this.group.position.y = 0.72;
@@ -1723,11 +2037,29 @@
         radius: 0.42,
         attackCd: 0,
         skillCd: 0,
+        skill2Cd: 0,
+        skill2CdMax: 9,
         punchT: 0,
         walkT: 0,
         hurtT: 0,
         regenT: 0,
         dead: false,
+        form: 1,            // 泰坦监控人1.0：1 持盾形态 / 2 空手形态
+        coreT: 0,           // 核心喷射剩余时间（3 秒）
+        coreTick: 0,
+        coreRange: 0,
+        coreDmg: 0,
+        coreHeight: 2.4,
+        pounce: null,       // 泰坦飞扑状态
+        flying: false,      // 原型机1号飞行状态
+        flyT: 0,
+        flyMax: 6,
+        flyOffset: 0,
+        flyHeight: 3.4,
+        arcY: 0,
+        groundForm: 1,
+        lastBlockToast: 0,
+        lastDodgeToast: 0,
         group: null,
         refs: null,
         knock: new THREE.Vector3()
@@ -1736,6 +2068,9 @@
       this.camYaw = 0;
       this.camPitch = 0.3;
       this.camDist = 6.6;
+      this.firstPerson = false;
+      try { this.firstPerson = localStorage.getItem('sk_view_mode') === 'fp'; } catch (e) { /* ignore */ }
+      this.coreFx = null;
 
       this.wave = 1;
       this.waveTimer = 30;
@@ -1961,12 +2296,15 @@
       if (p.group) this.scene.remove(p.group);
       const st = clamp(stage, 0, maxStageOf(role));
       let g;
-      if (role === 'speakerman') g = createSpeakerman(st);
+      if (role === 'titan10') g = createTitan10();
+      else if (role === 'proto1') g = createProto1();
+      else if (role === 'speakerman') g = createSpeakerman(st);
       else if (role === 'chariot' || st >= 4) g = createAntiParasiteChariot();
       else if (st >= 3) g = createSpiderCameraman();
       else g = createCameraman(st);
       g.position.copy(p.pos);
       g.rotation.y = p.yaw;
+      g.visible = !this.firstPerson;
       g.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -1976,6 +2314,12 @@
       this.scene.add(g);
       p.group = g;
       p.refs = g.userData.refs;
+      if (role === 'titan10' || role === 'proto1') {
+        p.refs = p.refs || {};
+        p.coreHeight = p.refs.coreHeight || (role === 'titan10' ? 2.6 : 2.05);
+        if (role === 'titan10' && p.refs.shield) p.refs.shield.visible = p.form !== 2;
+        if (role === 'proto1' && p.refs.jetFlames) p.refs.jetFlames.forEach((f) => { f.visible = !!p.flying; });
+      }
     }
 
     /* ---------- 输入 ---------- */
@@ -1989,13 +2333,16 @@
           this.keys[e.code] = false;
           return;
         }
-        if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyJ', 'KeyK'].includes(e.code)) {
+        if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyJ', 'KeyK', 'KeyL', 'KeyF', 'KeyV'].includes(e.code)) {
           e.preventDefault();
         }
         this.keys[e.code] = true;
         if (e.repeat) return;
         if (e.code === 'KeyJ' || e.code === 'Space') this.attack();
         if (e.code === 'KeyK') this.useSkill();
+        if (e.code === 'KeyL') this.useSkill2();
+        if (e.code === 'KeyF') this.toggleForm();
+        if (e.code === 'KeyV') this.toggleView();
       });
 
       window.addEventListener('keyup', (e) => {
@@ -2042,7 +2389,8 @@
           this.look.x = e.clientX;
           this.look.y = e.clientY;
           this.camYaw -= dx * 0.005;
-          this.camPitch = clamp(this.camPitch + dy * 0.004, 0.04, 0.9);
+          if (this.firstPerson) this.camPitch = clamp(this.camPitch + dy * 0.004, -0.35, 1.0);
+          else this.camPitch = clamp(this.camPitch + dy * 0.004, 0.04, 0.9);
         }
       });
 
@@ -2076,6 +2424,24 @@
         AudioFX.ensure();
         this.useSkill();
       });
+      const skill2Btn = $('#btn-skill2');
+      if (skill2Btn) skill2Btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        AudioFX.ensure();
+        this.useSkill2();
+      });
+      const formBtn = $('#btn-form');
+      if (formBtn) formBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        AudioFX.ensure();
+        this.toggleForm();
+      });
+      const viewBtn = $('#btn-view');
+      if (viewBtn) viewBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        AudioFX.ui();
+        this.toggleView();
+      });
       $('#btn-respawn').addEventListener('click', () => this.respawn());
 
       document.addEventListener('pointerdown', () => AudioFX.ensure(), { once: true });
@@ -2093,9 +2459,23 @@
       p.branch = null;
       this.role = normalizeRole(s.role);
       const stage = clamp(Number(s.stage) || 0, 0, maxStageOf(this.role));
+      if (p.coreT > 0) this.endCoreChannel();
+      p.form = 1;
+      p.pounce = null;
+      p.flying = false;
+      p.flyT = 0;
+      p.flyOffset = 0;
+      p.arcY = 0;
+      p.coreT = 0;
+      p.skillCd = 0;
+      p.skill2Cd = 0;
+      p.attackCd = 0;
+      p.punchT = 0;
       this.setStage(stage, true);
       p.hp = p.maxHp;
       this.updateStageUI();
+      syncRoleUI(this.role, p.stage, p.form);
+      this.syncViewUI();
       this.updateHUD(true);
     }
 
@@ -2128,9 +2508,14 @@
     }
 
     updateStageUI() {
+      const p = this.player;
+      const role = this.currentRole();
       const data = this.currentStage();
       const chip = $('#hud-stage');
-      if (chip) chip.textContent = data.name;
+      if (!chip) return;
+      if (role === 'titan10') chip.textContent = `泰坦1.0 · ${p.form === 2 ? '空手形态' : '持盾形态'}`;
+      else if (role === 'proto1') chip.textContent = p.flying ? '原型机1号 · 飞行中' : '原型机1号 · 3.2m';
+      else chip.textContent = data.name;
     }
 
     /* ---------- 启动 / 主循环 ---------- */
@@ -2222,9 +2607,11 @@
     updatePlayer(dt) {
       const p = this.player;
       const k = this.keys;
+      const role = this.currentRole();
 
       p.attackCd = Math.max(0, p.attackCd - dt);
       p.skillCd = Math.max(0, p.skillCd - dt);
+      p.skill2Cd = Math.max(0, p.skill2Cd - dt);
       p.hurtT = Math.max(0, p.hurtT - dt);
       p.regenT += dt;
 
@@ -2232,52 +2619,150 @@
         p.hp = Math.min(p.maxHp, p.hp + 4.5 * dt);
       }
 
+      // 原型机1号：固定高度飞行，不可自由控制高度
+      if (role === 'proto1') {
+        if (p.flying) {
+          p.flyT = Math.max(0, p.flyT - dt);
+          if (p.flyT <= 0) this.endFlight();
+        }
+        const targetFly = p.flying ? p.flyHeight : 0;
+        p.flyOffset += (targetFly - p.flyOffset) * (1 - Math.pow(0.0008, dt));
+        if (Math.abs(p.flyOffset - targetFly) < 0.003) p.flyOffset = targetFly;
+        // 飞行尾焰粒子 + 地面投影，让“在天上飞”更直观
+        if (p.flying) {
+          p.thrustT = (p.thrustT || 0) - dt;
+          if (p.thrustT <= 0) {
+            p.thrustT = 0.06;
+            const ty = (p.group ? p.group.position.y : p.flyOffset) + 1.35;
+            for (let i = 0; i < 2; i++) {
+              const mat = new THREE.MeshBasicMaterial({ color: i ? 0x4fe3ff : 0xbff6ff, transparent: true, opacity: 0.95 });
+              const m = new THREE.Mesh(GEO.box, mat);
+              const sz = 0.07 + Math.random() * 0.08;
+              m.scale.set(sz, sz * 1.8, sz);
+              m.position.set(p.pos.x + (Math.random() - 0.5) * 0.35, ty + (Math.random() - 0.5) * 0.3, p.pos.z + (Math.random() - 0.5) * 0.35);
+              this.scene.add(m);
+              this.particles.push({
+                mesh: m,
+                v: new THREE.Vector3((Math.random() - 0.5) * 0.8, -2.6 - Math.random() * 1.8, (Math.random() - 0.5) * 0.8),
+                life: 0.28 + Math.random() * 0.22,
+                maxLife: 0.5
+              });
+            }
+          }
+        }
+        if (!this.flyShadow) {
+          const sh = new THREE.Mesh(GEO.circle, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
+          sh.rotation.x = -Math.PI / 2;
+          sh.visible = false;
+          this.scene.add(sh);
+          this.flyShadow = sh;
+        }
+        if (this.flyShadow) {
+          const show = p.flyOffset > 0.25 && !p.dead;
+          this.flyShadow.visible = show;
+          if (show) {
+            const sc = 1.05 + p.flyOffset * 0.1;
+            this.flyShadow.position.set(p.pos.x, 0.045, p.pos.z);
+            this.flyShadow.scale.set(sc, sc, sc);
+            this.flyShadow.material.opacity = Math.min(0.34, p.flyOffset * 0.085);
+          }
+        }
+      } else {
+        p.flying = false;
+        p.flyT = 0;
+        p.flyOffset = 0;
+        if (this.flyShadow) this.flyShadow.visible = false;
+      }
+
       if (this.attackTimer > 0) {
         this.attackTimer -= dt;
         if (this.attackTimer <= 0) this.meleeHit();
       }
 
-      let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-      let r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
-      f += -this.input.joyY;
-      r += this.input.joyX;
+      // 核心喷射（3 秒持续伤害 + 蓝色粒子）
+      this.updateCoreChannel(dt);
 
-      const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-      const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-      const move = forward.multiplyScalar(f).add(right.multiplyScalar(r));
-      const moving = move.lengthSq() > 0.0001;
+      let pouncing = false;
+      const wasMoving = (k.KeyW || k.ArrowUp || k.KeyS || k.ArrowDown || k.KeyA || k.ArrowLeft || k.KeyD || k.ArrowRight ||
+        Math.abs(this.input.joyX) > 0.05 || Math.abs(this.input.joyY) > 0.05);
 
-      let speed = p.speed;
-      if (k.ShiftLeft || k.ShiftRight) speed *= 1.3;
-
-      if (moving) {
-        move.normalize();
-        p.pos.addScaledVector(move, speed * dt);
-        p.targetYaw = Math.atan2(move.x, move.z);
-        p.walkT += dt * (speed / p.speed);
+      p.arcY = 0;
+      if (p.pounce) {
+        pouncing = true;
+        const pq = p.pounce;
+        pq.t += dt;
+        let tx = pq.tx, tz = pq.tz;
+        if (pq.target && !pq.target.dying) {
+          tx = pq.target.group.position.x;
+          tz = pq.target.group.position.z;
+        }
+        const kk = Math.min(1, pq.t / pq.dur);
+        const ease = kk * kk * (3 - 2 * kk);
+        p.pos.x = pq.sx + (tx - pq.sx) * ease;
+        p.pos.z = pq.sz + (tz - pq.sz) * ease;
+        p.targetYaw = Math.atan2(tx - pq.sx, tz - pq.sz);
+        p.yaw = p.targetYaw;
+        p.arcY = Math.sin(kk * Math.PI) * 2.5;
+        p.walkT += dt * 2;
+        this.resolveCollisions(p.pos, p.radius);
+        if (kk >= 1) {
+          p.pounce = null;
+          p.arcY = 0;
+          this.finishPounce(pq);
+        }
       } else {
-        p.walkT += dt * 0.25;
-      }
+        let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+        let r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+        f += -this.input.joyY;
+        r += this.input.joyX;
 
-      if (p.knock.lengthSq() > 0.0001) {
-        p.pos.addScaledVector(p.knock, dt);
-        p.knock.multiplyScalar(Math.pow(0.002, dt));
-      }
+        const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+        const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+        const move = forward.multiplyScalar(f).add(right.multiplyScalar(r));
+        const moving = move.lengthSq() > 0.0001;
 
-      this.resolveCollisions(p.pos, p.radius);
-      p.yaw = lerpAngle(p.yaw, p.targetYaw, 1 - Math.pow(0.0001, dt));
+        let speed = p.speed;
+        if (k.ShiftLeft || k.ShiftRight) speed *= 1.3;
+
+        if (moving) {
+          move.normalize();
+          p.pos.addScaledVector(move, speed * dt);
+          p.targetYaw = Math.atan2(move.x, move.z);
+          p.walkT += dt * (speed / p.speed);
+        } else {
+          p.walkT += dt * 0.25;
+        }
+
+        if (p.knock.lengthSq() > 0.0001) {
+          p.pos.addScaledVector(p.knock, dt);
+          p.knock.multiplyScalar(Math.pow(0.002, dt));
+        }
+
+        this.resolveCollisions(p.pos, p.radius);
+
+        if (this.firstPerson) {
+          // 第一人称：角色朝向始终跟随镜头，攻击/核心朝准星方向
+          p.targetYaw = this.camYaw + Math.PI;
+          p.yaw = p.targetYaw;
+        } else {
+          p.yaw = lerpAngle(p.yaw, p.targetYaw, 1 - Math.pow(0.0001, dt));
+        }
+      }
 
       if (p.group) {
-        const carBob = p.refs && p.refs.chariotWheels ? 0 : Math.abs(Math.sin(p.walkT * 9)) * 0.02;
-        p.group.position.set(p.pos.x, p.pos.y + carBob, p.pos.z);
+        const isVehicle = p.refs && (p.refs.chariotWheels || p.refs.spiderLegs);
+        const bob = isVehicle ? 0 : Math.abs(Math.sin(p.walkT * 9)) * 0.02;
+        p.group.position.set(p.pos.x, p.pos.y + bob + p.flyOffset + p.arcY, p.pos.z);
         p.group.rotation.y = p.yaw;
+        p.group.visible = !this.firstPerson;
       }
 
+      const movingNow = wasMoving || !!p.pounce;
       const refs = p.refs;
       if (refs) {
         if (refs.spiderLegs) {
           // 蜘蛛监控人：四条蛛腿交错踏步 + 躯干起伏 + 顶炮摆动
-          const amp = moving ? 1 : 0.14;
+          const amp = movingNow ? 1 : 0.14;
           refs.spiderLegs.forEach((l) => {
             l.root.rotation.y = l.baseAng + Math.sin(p.walkT * 10 + l.phase) * 0.24 * amp;
             l.thigh.rotation.z = l.kneeUp + Math.sin(p.walkT * 10 + l.phase + 1.6) * 0.1 * amp;
@@ -2286,7 +2771,7 @@
           if (refs.topCannon && p.punchT <= 0) refs.topCannon.rotation.x = -0.35 + Math.sin(this.time * 2.2) * 0.08;
         } else if (refs.chariotWheels) {
           // 反寄生战车：四轮滚动 + 炮塔后坐力 + 青蓝光环呼吸
-          refs.chariotSpin = (refs.chariotSpin || 0) + (moving ? dt * 9 : 0);
+          refs.chariotSpin = (refs.chariotSpin || 0) + (movingNow ? dt * 9 : 0);
           refs.chariotWheels.forEach((w) => { w.rotation.x = refs.chariotSpin; });
           if (refs.turret) {
             const rec = p.punchT > 0 ? Math.max(0, p.punchT) / 0.3 : 0;
@@ -2297,8 +2782,48 @@
             const rs = 1.36 + Math.sin(this.time * 3.2) * 0.05;
             refs.laserRing.scale.set(rs, rs, 0.7);
           }
+        } else if (refs.titan10) {
+          // 泰坦监控人1.0：持盾形态左臂举盾，空手形态双臂摆动
+          const swing = Math.sin(p.walkT * 7.5) * (movingNow ? 0.42 : 0.04);
+          if (refs.legL) refs.legL.rotation.x = swing;
+          if (refs.legR) refs.legR.rotation.x = -swing;
+          if (refs.armR) refs.armR.rotation.x = p.punchT <= 0 ? swing * 0.7 : refs.armR.rotation.x;
+          if (refs.armL) {
+            if (p.form === 2) {
+              refs.armL.rotation.x = p.pounce ? -0.8 : -swing * 0.7;
+              refs.armL.rotation.z = 0;
+            } else {
+              refs.armL.rotation.x = p.punchT > 0 && p.form === 1 ? refs.armL.rotation.x : -0.3 - swing * 0.08;
+              refs.armL.rotation.z = 0.1;
+            }
+          }
+          if (refs.shield) refs.shield.visible = p.form !== 2;
+          if (refs.coreMat) refs.coreMat.emissiveIntensity = p.coreT > 0 ? 3.4 + Math.sin(this.time * 34) * 0.9 : 1.9 + Math.sin(this.time * 3.2) * 0.35;
+          if (refs.jetFlames) {
+            refs.jetFlames.forEach((f, i) => {
+              f.visible = p.coreT <= 0;
+              const s = 0.75 + Math.sin(this.time * 8 + i * 1.7) * 0.16;
+              if (f.scale) f.scale.y = 0.44 * s;
+            });
+          }
+          if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.2) * 0.04;
+        } else if (refs.proto1) {
+          // 原型机1号：飞行时腿部后收、喷口火焰全开
+          const swing = Math.sin(p.walkT * 9) * (movingNow ? 0.55 : 0.04);
+          if (refs.legL) refs.legL.rotation.x = p.flying ? 0.3 + Math.sin(this.time * 3) * 0.05 : swing;
+          if (refs.legR) refs.legR.rotation.x = p.flying ? 0.38 + Math.sin(this.time * 3 + 1) * 0.05 : -swing;
+          if (refs.armL) refs.armL.rotation.x = p.flying ? -0.25 : -swing * 0.85;
+          if (refs.armR) refs.armR.rotation.x = p.punchT <= 0 ? (p.flying ? -0.25 : swing * 0.85) : refs.armR.rotation.x;
+          if (refs.coreMat) refs.coreMat.emissiveIntensity = p.coreT > 0 ? 3.3 + Math.sin(this.time * 34) * 0.85 : 1.8 + Math.sin(this.time * 3) * 0.3;
+          if (refs.jetFlames) {
+            refs.jetFlames.forEach((f, i) => {
+              f.visible = !!p.flying;
+              if (p.flying) f.scale.y = 0.9 + Math.sin(this.time * 30 + i * 2.1) * 0.24;
+            });
+          }
+          if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.5) * 0.05;
         } else {
-          const swing = Math.sin(p.walkT * 9) * (moving ? 0.6 : 0.05);
+          const swing = Math.sin(p.walkT * 9) * (movingNow ? 0.6 : 0.05);
           if (refs.legL) refs.legL.rotation.x = swing;
           if (refs.legR) refs.legR.rotation.x = -swing;
           if (refs.armL) refs.armL.rotation.x = -swing * 0.9;
@@ -2310,7 +2835,8 @@
       if (p.punchT > 0) {
         p.punchT -= dt;
         const t = 1 - Math.max(0, p.punchT) / 0.3;
-        if (refs && refs.armR) refs.armR.rotation.x = -Math.sin(t * Math.PI) * 1.9;
+        if (refs && refs.armR && !(refs.titan10 && p.form === 1)) refs.armR.rotation.x = -Math.sin(t * Math.PI) * 1.9;
+        if (refs && refs.titan10 && p.form === 1 && refs.armL) refs.armL.rotation.x = -0.35 - Math.sin(t * Math.PI) * 1.15;
         if (refs && refs.topCannon) refs.topCannon.rotation.x = -0.35 - Math.sin(t * Math.PI) * 0.45;
       }
       // 音响人：出拳时音浪环从主扬声器扩散
@@ -2369,6 +2895,53 @@
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.attackCd > 0) return;
       const role = this.currentRole();
+      if (role === 'titan10') {
+        if (p.coreT > 0 || p.pounce) return;
+        if (p.form === 1) {
+          // 形态 1 持盾：盾牌攻击（正面横扫 + 强击退 + 减伤）
+          p.attackCd = 0.62;
+          p.punchT = 0.3;
+          this.attackTimer = 0.07;
+          const near = this.nearestEnemy(6.0);
+          if (near) {
+            p.targetYaw = Math.atan2(near.group.position.x - p.pos.x, near.group.position.z - p.pos.z);
+            p.yaw = p.targetYaw;
+          }
+          AudioFX.punch();
+          return;
+        }
+        // 形态 2 空手：手臂攻击
+        p.attackCd = 0.5;
+        p.punchT = 0.3;
+        this.attackTimer = 0.07;
+        const near = this.nearestEnemy(5.2);
+        if (near) {
+          p.targetYaw = Math.atan2(near.group.position.x - p.pos.x, near.group.position.z - p.pos.z);
+          p.yaw = p.targetYaw;
+        }
+        AudioFX.punch();
+        return;
+      }
+      if (role === 'proto1') {
+        if (p.flying || p.flyOffset > 1.0) {
+          if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
+            this.lastFlyBlockToast = this.time;
+            toast('飞行中无法攻击，等降落再动手', 'bad');
+          }
+          return;
+        }
+        if (p.coreT > 0) return;
+        p.attackCd = 0.44;
+        p.punchT = 0.3;
+        this.attackTimer = 0.07;
+        const near = this.nearestEnemy(4.2);
+        if (near) {
+          p.targetYaw = Math.atan2(near.group.position.x - p.pos.x, near.group.position.z - p.pos.z);
+          p.yaw = p.targetYaw;
+        }
+        AudioFX.punch();
+        return;
+      }
       if (role === 'chariot' || (role === 'cameraman' && p.stage >= 4)) {
         // 反寄生战车（监控人 Stage 4 / 旧版独立角色）：双联机炮连射子弹
         p.attackCd = 0.22;
@@ -2397,7 +2970,22 @@
 
     meleeHit() {
       const p = this.player;
-      const range = 2.25 + p.stage * 0.45;
+      const role = this.currentRole();
+      let range = 2.25 + p.stage * 0.45;
+      let arc = 1.15;
+      let stun = 0;
+      let extraKnock = 0;
+      if (role === 'titan10') {
+        range = p.form === 1 ? 5.0 : 4.4;
+        arc = p.form === 1 ? 1.35 : 1.1;
+        stun = p.form === 1 ? 0.45 : 0.12;
+        extraKnock = p.form === 1 ? 4.2 : 1.6;
+      } else if (role === 'proto1') {
+        range = 3.8;
+        arc = 1.15;
+        stun = 0.08;
+        extraKnock = 1.4;
+      }
       let hit = false;
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
@@ -2408,21 +2996,67 @@
         if (dist > range + e.radius || dist < 0.0001) continue;
         const ang = Math.atan2(dx, dz);
         let diff = Math.abs(((ang - p.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
-        if (diff < 1.15) {
+        if (diff < arc) {
           this.hitEnemy(e, p.dmg, dx / dist, dz / dist);
+          if (!e.dying && stun) e.stun = Math.max(e.stun || 0, stun);
+          if (!e.dying && extraKnock) {
+            e.pushX = (e.pushX || 0) + (dx / dist) * extraKnock;
+            e.pushZ = (e.pushZ || 0) + (dz / dist) * extraKnock;
+          }
           hit = true;
         }
       }
       this.hitRemoteMelee();
-      if (hit) this.shake = Math.max(this.shake, 0.13);
+      if (role === 'titan10') {
+        const fx = new THREE.Vector3(
+          p.pos.x + Math.sin(p.yaw) * (p.form === 1 ? 3.0 : 2.4),
+          p.pos.y + 2.2,
+          p.pos.z + Math.cos(p.yaw) * (p.form === 1 ? 3.0 : 2.4)
+        );
+        this.spawnParticles(fx, p.form === 1 ? 0x9ff4ff : 0xffd98a, p.form === 1 ? 10 : 6, 2.8);
+      } else if (role === 'proto1') {
+        const fx = new THREE.Vector3(p.pos.x + Math.sin(p.yaw) * 2.1, p.pos.y + 1.7, p.pos.z + Math.cos(p.yaw) * 2.1);
+        this.spawnParticles(fx, 0xbfe9ff, 5, 2.0);
+      }
+      if (hit) this.shake = Math.max(this.shake, role === 'titan10' ? 0.3 : 0.15);
     }
 
     useSkill() {
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
+      const skillRole = this.currentRole();
+      if (skillRole === 'titan10') {
+        if (p.form !== 2) {
+          if (this.time - (this.lastFormBlockToast || 0) > 1.2) {
+            this.lastFormBlockToast = this.time;
+            toast('持盾形态用不了核心：按 F 或「切空手」切换形态', 'bad');
+          }
+          return;
+        }
+        if (p.skillCd > 0 || p.coreT > 0 || p.pounce) return;
+        p.skillCd = SKILL_CD;
+        AudioFX.skill();
+        this.startCoreChannel(3.0, 7.2, p.dmg * 0.35, 0.12);
+        toast('泰坦核心喷射：持续 3 秒正前方伤害 + 蓝色粒子', '');
+        return;
+      }
+      if (skillRole === 'proto1') {
+        if (p.flying || p.flyOffset > 1.0) {
+          if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
+            this.lastFlyBlockToast = this.time;
+            toast('飞行中禁止使用其他技能', 'bad');
+          }
+          return;
+        }
+        if (p.skillCd > 0 || p.coreT > 0) return;
+        p.skillCd = SKILL_CD;
+        AudioFX.skill();
+        this.startCoreChannel(3.0, 5.6, p.dmg * 0.3, 0.12);
+        toast('原型机核心喷射：持续 3 秒正前方伤害 + 蓝色粒子', '');
+        return;
+      }
       if (p.skillCd > 0) return;
       p.skillCd = SKILL_CD;
-      const skillRole = this.currentRole();
       if (skillRole === 'chariot' || (skillRole === 'cameraman' && p.stage >= 4)) {
         AudioFX.skill();
         this.fireChariotLaser();
@@ -2446,6 +3080,42 @@
         }
       }
       this.hitRemoteSkill(radius);
+    }
+
+    useSkill2() {
+      const p = this.player;
+      if (!this.running || this.paused || this.uiPaused || p.dead) return;
+      const role = this.currentRole();
+      if (role === 'titan10') {
+        if (p.form !== 2) {
+          if (this.time - (this.lastFormBlockToast || 0) > 1.2) {
+            this.lastFormBlockToast = this.time;
+            toast('持盾形态用不了飞扑：按 F 或「切空手」切换形态', 'bad');
+          }
+          return;
+        }
+        if (p.skill2Cd > 0 || p.coreT > 0 || p.pounce) return;
+        this.startPounce();
+        return;
+      }
+      if (role === 'proto1') {
+        if (p.flying || p.flyOffset > 1.0) {
+          if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
+            this.lastFlyBlockToast = this.time;
+            toast('正在飞行中，落地后才能再次起飞或使用技能', 'bad');
+          }
+          return;
+        }
+        if (p.skill2Cd > 0) return;
+        if (p.coreT > 0) {
+          if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
+            this.lastFlyBlockToast = this.time;
+            toast('核心喷射中无法起飞', 'bad');
+          }
+          return;
+        }
+        this.startFlight();
+      }
     }
 
     hitEnemy(e, dmg, nx = 0, nz = 0) {
@@ -2752,8 +3422,28 @@
     damagePlayer(dmg, source) {
       const p = this.player;
       if (p.dead || p.hurtT > 0) return;
+      const role = this.currentRole();
+      // 原型机1号飞行中：闪避地面敌人的近战攻击
+      if (source && role === 'proto1' && (p.flying || p.flyOffset > 1.2)) {
+        if (this.time - (p.lastDodgeToast || 0) > 1.2) {
+          p.lastDodgeToast = this.time;
+          toast('飞行闪避：地面攻击够不着你', 'good');
+          this.spawnParticles(new THREE.Vector3(p.pos.x, p.pos.y + p.flyOffset + 1.5, p.pos.z), 0x7cecff, 8, 2.4);
+        }
+        return;
+      }
+      let finalDmg = dmg;
+      // 泰坦监控人1.0 持盾形态：盾牌格挡减伤 50%
+      if (role === 'titan10' && p.form === 1) {
+        finalDmg = Math.max(1, Math.round(dmg * 0.5));
+        if (this.time - (p.lastBlockToast || 0) > 1.6) {
+          p.lastBlockToast = this.time;
+          toast('盾牌格挡：伤害 -50%', '');
+          this.spawnParticles(new THREE.Vector3(p.pos.x + Math.sin(p.yaw) * 0.8, p.pos.y + 2.1, p.pos.z + Math.cos(p.yaw) * 0.8), 0x9ff4ff, 10, 3.0);
+        }
+      }
       p.hurtT = 0.7;
-      p.hp -= dmg;
+      p.hp -= finalDmg;
       p.regenT = 0;
       this.shake = Math.max(this.shake, 0.32);
       vignetteHit();
@@ -2776,6 +3466,12 @@
       if (p.dead) return;
       p.dead = true;
       p.deaths += 1;
+      this.endCoreChannel();
+      p.flying = false;
+      p.flyT = 0;
+      p.flyOffset = 0;
+      p.pounce = null;
+      p.arcY = 0;
       AudioFX.die();
       if (p.group) {
         p.group.rotation.z = -0.9;
@@ -2794,16 +3490,30 @@
 
     respawn() {
       const p = this.player;
+      this.endCoreChannel();
       p.dead = false;
       p.hp = Math.round(p.maxHp * 0.6);
       p.xp = Math.floor(p.xp * 0.9);
       p.pos.set(0, 0, 0);
       p.knock.set(0, 0, 0);
       p.hurtT = 2;
+      p.form = 1;
+      p.flying = false;
+      p.flyT = 0;
+      p.flyOffset = 0;
+      p.pounce = null;
+      p.arcY = 0;
+      p.skillCd = 0;
+      p.skill2Cd = 0;
       if (p.group) {
         p.group.rotation.z = 0;
         p.group.position.set(0, 0, 0);
+        p.group.visible = !this.firstPerson;
       }
+      if (p.refs && p.refs.shield) p.refs.shield.visible = true;
+      if (p.refs && p.refs.jetFlames) p.refs.jetFlames.forEach((f) => { f.visible = false; });
+      syncRoleUI(this.currentRole(), p.stage, p.form);
+      this.updateStageUI();
       this.camYaw = 0;
       this.camPitch = 0.3;
       $('#death-overlay').classList.add('hidden');
@@ -2844,30 +3554,63 @@
     updateCamera(dt) {
       const p = this.player;
       const camRole = this.currentRole();
+      const titan = camRole === 'titan10';
+      const proto = camRole === 'proto1';
       const chariot = camRole === 'chariot' || (camRole === 'cameraman' && p.stage >= 4);
       const spider = camRole === 'cameraman' && p.stage === 3;
-      const targetY = chariot ? 1.55 : (spider ? 1.75 : p.pos.y + 1.15 + p.stage * 0.18);
-      const zoom = chariot ? 1.35 : (spider ? 1.62 : 1);
-      const dist = this.camDist * zoom;
-      const cosP = Math.cos(this.camPitch);
-      const offX = Math.sin(this.camYaw) * cosP * dist;
-      const offY = Math.sin(this.camPitch) * dist + 0.6;
-      const offZ = Math.cos(this.camYaw) * cosP * dist;
 
-      const desired = new THREE.Vector3(p.pos.x + offX, targetY + offY, p.pos.z + offZ);
-      if (desired.y < 0.55) desired.y = 0.55;
+      if (this.firstPerson) {
+        // 第一人称：镜头位于角色眼部，朝向由准星/拖动控制；飞行、飞扑高度同步
+        const eye = this.eyeHeight();
+        const px = p.pos.x;
+        const py = p.pos.y + eye + (p.flyOffset || 0) + (p.arcY || 0) * 0.75;
+        const pz = p.pos.z;
+        this.camera.position.set(px, py, pz);
+        if (Math.abs(this.camera.fov - 68) > 0.01) {
+          this.camera.fov = 68;
+          this.camera.updateProjectionMatrix();
+        }
+        if (this.shake > 0.001) {
+          this.camera.position.x += (Math.random() - 0.5) * this.shake;
+          this.camera.position.y += (Math.random() - 0.5) * this.shake;
+          this.camera.position.z += (Math.random() - 0.5) * this.shake;
+          this.shake *= Math.pow(0.001, dt);
+        }
+        const pitch = -(this.camPitch - 0.32) * 0.95;
+        const cp = Math.cos(pitch);
+        const lx = px - Math.sin(this.camYaw) * cp * 12;
+        const ly = py + Math.sin(pitch) * 12;
+        const lz = pz - Math.cos(this.camYaw) * cp * 12;
+        this.camera.lookAt(lx, ly, lz);
+      } else {
+        if (Math.abs(this.camera.fov - 58) > 0.01) {
+          this.camera.fov = 58;
+          this.camera.updateProjectionMatrix();
+        }
+        const baseY = titan ? 2.35 : (proto ? 1.85 : (chariot ? 1.55 : (spider ? 1.75 : 1.15 + p.stage * 0.18)));
+        const targetY = baseY + p.pos.y + (p.flyOffset || 0) + (p.arcY || 0) * 0.8;
+        const zoom = titan ? 1.72 : (proto ? 1.48 : (chariot ? 1.35 : (spider ? 1.62 : 1)));
+        const dist = this.camDist * zoom;
+        const cosP = Math.cos(this.camPitch);
+        const offX = Math.sin(this.camYaw) * cosP * dist;
+        const offY = Math.sin(this.camPitch) * dist + 0.6;
+        const offZ = Math.cos(this.camYaw) * cosP * dist;
 
-      const lerp = 1 - Math.pow(0.0008, dt);
-      this.camera.position.lerp(desired, lerp);
+        const desired = new THREE.Vector3(p.pos.x + offX, targetY + offY, p.pos.z + offZ);
+        if (desired.y < 0.55) desired.y = 0.55;
 
-      if (this.shake > 0.001) {
-        this.camera.position.x += (Math.random() - 0.5) * this.shake;
-        this.camera.position.y += (Math.random() - 0.5) * this.shake;
-        this.camera.position.z += (Math.random() - 0.5) * this.shake;
-        this.shake *= Math.pow(0.001, dt);
+        const lerp = 1 - Math.pow(0.0008, dt);
+        this.camera.position.lerp(desired, lerp);
+
+        if (this.shake > 0.001) {
+          this.camera.position.x += (Math.random() - 0.5) * this.shake;
+          this.camera.position.y += (Math.random() - 0.5) * this.shake;
+          this.camera.position.z += (Math.random() - 0.5) * this.shake;
+          this.shake *= Math.pow(0.001, dt);
+        }
+
+        this.camera.lookAt(p.pos.x, targetY + 0.1, p.pos.z);
       }
-
-      this.camera.lookAt(p.pos.x, targetY + 0.1, p.pos.z);
 
       if (this.sun) {
         this.sun.position.set(p.pos.x - 14, 24, p.pos.z + 12);
@@ -2981,6 +3724,13 @@
         const ratio = p.skillCd / SKILL_CD;
         cdEl.style.setProperty('--p', ratio.toFixed(3));
         cdEl.classList.toggle('active', p.skillCd > 0);
+      }
+      const cd2El = $('#skill2-cd');
+      if (cd2El) {
+        const max2 = Math.max(1, p.skill2CdMax || 9);
+        const ratio2 = clamp(p.skill2Cd / max2, 0, 1);
+        cd2El.style.setProperty('--p', ratio2.toFixed(3));
+        cd2El.classList.toggle('active', p.skill2Cd > 0);
       }
 
       if (force) this.updateStageUI();
@@ -3527,7 +4277,11 @@
   Game.prototype.hitRemoteMelee = function () {
     if (!this.remotePlayers || !this.remotePlayers.size) return;
     const p = this.player;
-    const range = 2.6 + p.stage * 0.5;
+    const role = this.currentRole();
+    let range = 2.6 + p.stage * 0.5;
+    let arc = 1.15;
+    if (role === 'titan10') { range = p.form === 1 ? 5.2 : 4.6; arc = p.form === 1 ? 1.35 : 1.1; }
+    else if (role === 'proto1') { range = 4.0; }
     for (const [id, r] of this.remotePlayers) {
       if (!this.remotePvpEligible(r.data)) continue;
       const tx = r.targetX != null ? r.targetX : r.x;
@@ -3537,7 +4291,7 @@
       if (d > range) continue;
       const toAng = Math.atan2(dx, dz);
       const diff = Math.abs(Math.atan2(Math.sin(toAng - p.yaw), Math.cos(toAng - p.yaw)));
-      if (diff > 1.15) continue;
+      if (diff > arc) continue;
       if (typeof MP !== 'undefined') MP.sendPvpHit(id, p.dmg, 'melee');
     }
   };
@@ -3569,11 +4323,315 @@
     }
   };
 
+  /* ==================== 泰坦监控人1.0 / 原型机1号 技能实现 ==================== */
+  Game.prototype.eyeHeight = function () {
+    const p = this.player;
+    const role = this.currentRole();
+    if (role === 'titan10') return 3.42;
+    if (role === 'proto1') return 2.78;
+    if (role === 'chariot' || (role === 'cameraman' && p.stage >= 4)) return 1.95;
+    if (role === 'cameraman' && p.stage === 3) return 2.15;
+    if (role === 'speakerman') return 1.7 + p.stage * 0.3;
+    return 1.55 + p.stage * 0.3;
+  };
+
+  Game.prototype.toggleView = function () {
+    if (S.screen !== 'game') return;
+    this.firstPerson = !this.firstPerson;
+    try { localStorage.setItem('sk_view_mode', this.firstPerson ? 'fp' : 'tp'); } catch (e) { /* ignore */ }
+    if (this.player && this.player.group) this.player.group.visible = !this.firstPerson;
+    if (!this.firstPerson) this.camPitch = clamp(this.camPitch, 0.04, 0.9);
+    else this.camPitch = clamp(this.camPitch, -0.35, 1.0);
+    this.syncViewUI();
+    toast(this.firstPerson ? '已切换第一人称视角（按 V 或右上角 🎥 切回）' : '已切换第三人称视角（按 V 或右上角 🎥 切第一人称）', 'good');
+  };
+
+  Game.prototype.syncViewUI = function () {
+    const btn = $('#btn-view');
+    if (btn) {
+      btn.textContent = this.firstPerson ? '👁' : '🎥';
+      btn.classList.toggle('active', !!this.firstPerson);
+      btn.title = this.firstPerson ? '当前：第一人称 · 点击切换第三人称' : '当前：第三人称 · 点击切换第一人称';
+    }
+    const cross = $('#fp-crosshair');
+    if (cross) cross.classList.toggle('hidden', !this.firstPerson);
+  };
+
+  Game.prototype.toggleForm = function () {
+    const p = this.player;
+    if (!this.running || this.paused || this.uiPaused || p.dead) return;
+    if (this.currentRole() !== 'titan10') return;
+    if (p.pounce || p.coreT > 0) {
+      toast('动作进行中，无法切换形态', 'bad');
+      return;
+    }
+    p.form = p.form === 1 ? 2 : 1;
+    p.attackTimer = 0;
+    p.punchT = 0;
+    p.attackCd = Math.max(p.attackCd || 0, 0.25);
+    if (p.refs && p.refs.shield) p.refs.shield.visible = p.form !== 2;
+    if (p.refs && p.refs.armL) p.refs.armL.rotation.x = p.form === 1 ? -0.3 : 0;
+    AudioFX.ui();
+    this.ringEffect(p.pos, p.form === 1 ? 0x4fe3ff : 0xffc857, 4.0, 0.45);
+    this.spawnParticles(new THREE.Vector3(p.pos.x, 2.2, p.pos.z), p.form === 1 ? 0x9ff4ff : 0xffd98a, 14, 3.4);
+    syncRoleUI('titan10', p.stage, p.form);
+    this.updateStageUI();
+    this.updateHUD(true);
+    toast(p.form === 1 ? '已切换：持盾形态 · 盾牌攻击 / 减伤 50%' : '已切换：空手形态 · 手臂普攻 / 核心 / 飞扑', 'good');
+  };
+
+  /* ---------- 核心喷射：3 秒正前方持续伤害 + 蓝色粒子 ---------- */
+  Game.prototype.startCoreChannel = function (dur, range, tickDmg, tickGap) {
+    const p = this.player;
+    this.endCoreChannel();
+    p.coreT = dur;
+    p.coreTick = 0.05;
+    p.coreRange = range;
+    p.coreDmg = tickDmg;
+    p.attackTimer = 0;
+    p.punchT = 0;
+
+    const g = new THREE.Group();
+    const outerMat = new THREE.MeshBasicMaterial({ color: 0x35d6ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const innerMat = new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const geoOuter = new THREE.CylinderGeometry(1.5, 0.2, range, 18, 1, true);
+    geoOuter.translate(0, range / 2, 0);
+    geoOuter.rotateX(Math.PI / 2);
+    const geoInner = new THREE.CylinderGeometry(0.86, 0.1, range, 14, 1, true);
+    geoInner.translate(0, range / 2, 0);
+    geoInner.rotateX(Math.PI / 2);
+    const outer = new THREE.Mesh(geoOuter, outerMat);
+    const inner = new THREE.Mesh(geoInner, innerMat);
+    g.add(outer);
+    g.add(inner);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x9ff4ff, transparent: true, opacity: 0.9 });
+    const glow = new THREE.Mesh(GEO.sphere, glowMat);
+    glow.scale.setScalar(0.9);
+    g.add(glow);
+    g.position.set(p.pos.x, (p.group ? p.group.position.y : 0) + p.coreHeight, p.pos.z);
+    g.rotation.y = p.yaw;
+    this.scene.add(g);
+    this.coreFx = { group: g, outer, inner, outerMat, innerMat, glowMat, range, tickGap: tickGap || 0.12 };
+  };
+
+  Game.prototype.endCoreChannel = function () {
+    const p = this.player;
+    if (p) { p.coreT = 0; p.coreTick = 0; }
+    if (this.coreFx) {
+      this.scene.remove(this.coreFx.group);
+      this.coreFx.group.traverse((o) => {
+        if (o.isMesh) {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material && o.material.dispose) o.material.dispose();
+        }
+      });
+      this.coreFx = null;
+    }
+  };
+
+  Game.prototype.spawnCoreBurst = function (count, range) {
+    const p = this.player;
+    const baseY = (p.group ? p.group.position.y : 0) + (p.coreHeight || 2.4);
+    const dirX = Math.sin(p.yaw), dirZ = Math.cos(p.yaw);
+    const perpX = dirZ, perpZ = -dirX;
+    const colors = [0x4fe3ff, 0x9ff4ff, 0x2bb7ff, 0xffffff];
+    for (let i = 0; i < count; i++) {
+      const t = 0.6 + Math.random() * Math.max(0.5, range - 0.6);
+      const halfW = 0.3 + t * 0.23;
+      const side = (Math.random() - 0.5) * 2 * halfW;
+      const mat = new THREE.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, opacity: 0.95 });
+      const m = new THREE.Mesh(GEO.box, mat);
+      const sz = 0.06 + Math.random() * 0.13;
+      m.scale.set(sz, sz, sz * 1.6);
+      m.position.set(
+        p.pos.x + dirX * t + perpX * side,
+        baseY + (Math.random() - 0.5) * (0.6 + t * 0.25),
+        p.pos.z + dirZ * t + perpZ * side
+      );
+      this.scene.add(m);
+      this.particles.push({
+        mesh: m,
+        v: new THREE.Vector3(
+          dirX * (4.5 + Math.random() * 6) + perpX * (Math.random() - 0.5) * 2.6,
+          (Math.random() - 0.2) * 2.2,
+          dirZ * (4.5 + Math.random() * 6) + perpZ * (Math.random() - 0.5) * 2.6
+        ),
+        life: 0.26 + Math.random() * 0.3,
+        maxLife: 0.56
+      });
+    }
+  };
+
+  Game.prototype.updateCoreChannel = function (dt) {
+    const p = this.player;
+    if (!p) return;
+    if (p.coreT <= 0) {
+      if (this.coreFx) this.endCoreChannel();
+      return;
+    }
+    p.coreT -= dt;
+    const fx = this.coreFx;
+    if (fx) {
+      const baseY = (p.group ? p.group.position.y : 0) + (p.coreHeight || 2.4);
+      fx.group.position.set(p.pos.x, baseY, p.pos.z);
+      fx.group.rotation.y = p.yaw;
+      const pulse = 0.82 + Math.sin(this.time * 38) * 0.18;
+      fx.outerMat.opacity = 0.24 + pulse * 0.12;
+      fx.innerMat.opacity = 0.42 + pulse * 0.16;
+      fx.outer.scale.z = 0.96 + Math.sin(this.time * 26) * 0.05;
+      fx.inner.scale.z = 0.94 + Math.sin(this.time * 33) * 0.07;
+      fx.glowMat.opacity = 0.65 + pulse * 0.3;
+    }
+    p.coreTick -= dt;
+    if (p.coreTick <= 0) {
+      p.coreTick = (fx && fx.tickGap) || 0.12;
+      const dirX = Math.sin(p.yaw), dirZ = Math.cos(p.yaw);
+      const range = p.coreRange || 6;
+      let hitAny = false;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.dying) continue;
+        const dx = e.group.position.x - p.pos.x;
+        const dz = e.group.position.z - p.pos.z;
+        const along = dx * dirX + dz * dirZ;
+        const perp = Math.abs(dx * dirZ - dz * dirX);
+        if (along < 0.2 || along > range + e.radius) continue;
+        if (perp > 0.85 + along * 0.27 + e.radius) continue;
+        this.hitEnemy(e, p.coreDmg, dirX * 0.25, dirZ * 0.25);
+        if (!e.dying) e.stun = Math.max(e.stun || 0, 0.18);
+        hitAny = true;
+      }
+      if (this.remotePlayers && this.remotePlayers.size) {
+        for (const [id, r] of this.remotePlayers) {
+          if (!this.remotePvpEligible(r.data)) continue;
+          const tx = r.targetX != null ? r.targetX : r.x;
+          const tz = r.targetZ != null ? r.targetZ : r.z;
+          const dx = tx - p.pos.x, dz = tz - p.pos.z;
+          const along = dx * dirX + dz * dirZ;
+          const perp = Math.abs(dx * dirZ - dz * dirX);
+          if (along < 0.2 || along > range + 0.8) continue;
+          if (perp > 0.95 + along * 0.27) continue;
+          if (typeof MP !== 'undefined') MP.sendPvpHit(id, p.coreDmg, 'core');
+        }
+      }
+      this.spawnCoreBurst(6 + Math.floor(Math.random() * 4), range);
+      if (hitAny) {
+        this.shake = Math.max(this.shake, 0.11);
+        if (Math.random() < 0.4) AudioFX.hit();
+      }
+    }
+    if (p.coreT <= 0) this.endCoreChannel();
+  };
+
+  /* ---------- 泰坦飞扑：扑到敌人并造成范围冲击 ---------- */
+  Game.prototype.startPounce = function () {
+    const p = this.player;
+    const target = this.nearestEnemy(16);
+    if (!target) {
+      toast('附近 16 米内没有可飞扑的敌人', 'bad');
+      return;
+    }
+    p.skill2Cd = 7;
+    p.skill2CdMax = 7;
+    p.attackTimer = 0;
+    p.punchT = 0;
+    p.attackCd = Math.max(p.attackCd || 0, 0.45);
+    p.targetYaw = Math.atan2(target.group.position.x - p.pos.x, target.group.position.z - p.pos.z);
+    p.yaw = p.targetYaw;
+    p.pounce = {
+      t: 0, dur: 0.34,
+      sx: p.pos.x, sz: p.pos.z,
+      tx: target.group.position.x, tz: target.group.position.z,
+      target
+    };
+    AudioFX.skill();
+    this.shake = Math.max(this.shake, 0.15);
+    this.ringEffect(p.pos, 0x4fe3ff, 3.2, 0.35);
+    toast('泰坦飞扑！', '');
+  };
+
+  Game.prototype.finishPounce = function (pq) {
+    const p = this.player;
+    const pos = p.pos.clone();
+    const radius = 3.9;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const dx = e.group.position.x - pos.x;
+      const dz = e.group.position.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > radius + e.radius) continue;
+      const nx = dx / (d || 1), nz = dz / (d || 1);
+      this.hitEnemy(e, p.dmg * 2.2, nx * 1.6, nz * 1.6);
+      if (!e.dying) {
+        e.stun = Math.max(e.stun || 0, 0.9);
+        e.pushX = (e.pushX || 0) + nx * 4.5;
+        e.pushZ = (e.pushZ || 0) + nz * 4.5;
+      }
+    }
+    if (this.remotePlayers && this.remotePlayers.size) {
+      for (const [id, r] of this.remotePlayers) {
+        if (!this.remotePvpEligible(r.data)) continue;
+        const tx = r.targetX != null ? r.targetX : r.x;
+        const tz = r.targetZ != null ? r.targetZ : r.z;
+        if (Math.hypot(tx - pos.x, tz - pos.z) <= radius) {
+          if (typeof MP !== 'undefined') MP.sendPvpHit(id, p.dmg * 2.0, 'pounce');
+        }
+      }
+    }
+    this.ringEffect(pos, 0x4fe3ff, 6.0, 0.55);
+    this.ringEffect(pos, 0xffc857, 3.4, 0.4);
+    this.spawnParticles(new THREE.Vector3(pos.x, 2.2, pos.z), 0x9ff4ff, 26, 6.2);
+    this.spawnParticles(new THREE.Vector3(pos.x, 0.8, pos.z), 0xffd98a, 10, 4.0);
+    this.shake = Math.max(this.shake, 0.42);
+    AudioFX.hit();
+    AudioFX.skill();
+  };
+
+  /* ---------- 原型机1号：固定高度飞行（禁攻击/禁技能，闪避部分攻击） ---------- */
+  Game.prototype.startFlight = function () {
+    const p = this.player;
+    if (this.currentRole() !== 'proto1') return;
+    p.flying = true;
+    p.flyT = 6;
+    p.flyMax = 6;
+    p.skill2Cd = 10;
+    p.skill2CdMax = 10;
+    p.attackTimer = 0;
+    p.punchT = 0;
+    p.attackCd = Math.max(p.attackCd || 0, 0.4);
+    if (p.coreT > 0) this.endCoreChannel();
+    p.pounce = null;
+    AudioFX.skill();
+    this.ringEffect(p.pos, 0x4fe3ff, 4.4, 0.55);
+    this.spawnParticles(new THREE.Vector3(p.pos.x, 0.6, p.pos.z), 0x7cecff, 20, 3.8);
+    this.shake = Math.max(this.shake, 0.16);
+    syncRoleUI('proto1', p.stage, p.form);
+    this.updateStageUI();
+    this.updateHUD(true);
+    toast('原型机1号升空：固定高度巡航 6 秒，期间禁止攻击/技能，可闪避地面攻击', 'good');
+  };
+
+  Game.prototype.endFlight = function () {
+    const p = this.player;
+    if (!p.flying) return;
+    p.flying = false;
+    p.flyT = 0;
+    this.ringEffect(p.pos, 0x4fe3ff, 3.0, 0.4);
+    this.spawnParticles(new THREE.Vector3(p.pos.x, Math.max(0.6, p.flyOffset), p.pos.z), 0x7cecff, 12, 2.6);
+    syncRoleUI('proto1', p.stage, p.form);
+    this.updateStageUI();
+    this.updateHUD(true);
+    toast('原型机降落，武器系统恢复', '');
+  };
+
   Game.prototype.makeRemoteGroup = function (pl) {
     const role = normalizeRole(pl.role);
     const st = Math.max(0, Math.min(maxStageOf(role), Number(pl.stage) || 0));
     let g;
-    if (role === 'speakerman') g = createSpeakerman(st);
+    if (role === 'titan10') g = createTitan10();
+    else if (role === 'proto1') g = createProto1();
+    else if (role === 'speakerman') g = createSpeakerman(st);
     else if (role === 'chariot' || st >= 4) g = createAntiParasiteChariot();
     else if (st >= 3) g = createSpiderCameraman();
     else g = createCameraman(st);
@@ -3584,6 +4642,8 @@
     if (role === 'cameraman' && st >= 4) labelY = 3.3;
     if (role === 'speakerman' && st === 2) labelY = 3.2;
     if (role === 'chariot') labelY = 3.3;
+    if (role === 'titan10') labelY = 4.5;
+    if (role === 'proto1') labelY = 3.65;
     label.position.y = labelY;
     g.add(label);
     return g;
@@ -3722,14 +4782,28 @@
       toast(ev.win ? `对局胜利！比分 ${ev.scoreA} : ${ev.scoreB}` : `对局结束 · 比分 ${ev.scoreA} : ${ev.scoreB}`, ev.win ? 'good' : '');
       flashScreen();
     } else if (ev.type === 'pvpDamage') {
-      p.hp = Math.max(0, p.hp - (Number(ev.dmg) || 0));
-      p.hurtT = 0.6; p.regenT = 0;
-      vignetteHit(); AudioFX.hurt();
-      this.shake = Math.max(this.shake || 0, 0.28);
+      let dmg = Number(ev.dmg) || 0;
+      const pr = this.currentRole();
+      // 原型机1号飞行中：有 65% 概率闪避玩家远程/技能伤害
+      if (pr === 'proto1' && (p.flying || p.flyOffset > 1.2) && Math.random() < 0.65) {
+        toast('飞行闪避了这次远程攻击', 'good');
+        this.spawnParticles(new THREE.Vector3(p.pos.x, p.pos.y + p.flyOffset + 1.5, p.pos.z), 0x7cecff, 8, 2.4);
+      } else {
+        if (pr === 'titan10' && p.form === 1) dmg = Math.max(1, Math.round(dmg * 0.5));
+        p.hp = Math.max(0, p.hp - dmg);
+        p.hurtT = 0.6; p.regenT = 0;
+        vignetteHit(); AudioFX.hurt();
+        this.shake = Math.max(this.shake || 0, 0.28);
+      }
       this.updateHUD(true);
     } else if (ev.type === 'pvpDied') {
+      this.endCoreChannel();
       p.xp = 0;
+      p.form = 1;
+      p.flying = false; p.flyT = 0; p.flyOffset = 0; p.pounce = null; p.arcY = 0;
       p.hp = p.maxHp; p.dead = false; p.knock.set(0, 0, 0);
+      syncRoleUI(this.currentRole(), p.stage, p.form);
+      this.updateStageUI();
       if (ev.respawn) p.pos.set(ev.respawn.x, 0, ev.respawn.z);
       this.ringEffect(p.pos.clone(), 0xff4157, 7.5, 0.8);
       flashScreen(); AudioFX.die();
@@ -3751,6 +4825,8 @@
     let g = null;
     if (kind && kind !== 'reset') {
       if (kind === 'titanMonitor') g = createTitanMonitor();
+      else if (kind === 'titan10') g = createTitan10();
+      else if (kind === 'proto1') g = createProto1();
       else if (kind === 'titanTV') g = createTitanTV();
       else if (kind === 'titanDamaged') g = createTitanDamaged();
       else if (kind === 'spider') g = createSpiderCameraman();
@@ -3776,7 +4852,7 @@
   };
 
   const TEST_ROLE_NAMES = {
-    titanMonitor: '泰坦监控人3.0 初代', titanTV: '泰坦电视2.5', titanDamaged: '泰坦监控2.5 超战损',
+    titanMonitor: '泰坦监控人3.0 初代', titan10: '泰坦监控人1.0', proto1: '原型机1号', titanTV: '泰坦电视2.5', titanDamaged: '泰坦监控2.5 超战损',
     spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', chariot: '反寄生战车', toiletMedium: '中型马桶人（敌方模型）'
   };
 
@@ -4009,7 +5085,7 @@
     async sendPvpHit(targetId, dmg, kind) {
       if (!this.enabled || !S.token || !targetId) return;
       const now = Date.now();
-      const minGap = kind === 'skill' ? 900 : (kind === 'spiderShot' ? 150 : kind === 'bullet' ? 180 : kind === 'laser' ? 800 : 330);
+      const minGap = kind === 'skill' ? 900 : (kind === 'spiderShot' ? 150 : kind === 'bullet' ? 180 : kind === 'laser' ? 800 : kind === 'core' ? 240 : kind === 'pounce' ? 500 : 330);
       const last = this.hitCd.get(targetId) || 0;
       const key = `${kind}:${targetId}`;
       if (now - (this.hitCd.get(key) || 0) < (kind === 'melee' ? 330 : minGap)) return;
@@ -4566,13 +5642,54 @@
   }
 
   /* ==================== 进入游戏 ==================== */
-  function syncRoleUI(role, stage) {
+  function syncRoleUI(role, stage, form) {
     const isChariot = role === 'chariot' || (role === 'cameraman' && Number(stage) >= 4);
     const avatarEl = $('#hud-avatar');
     const skillBtn = $('#btn-skill');
+    const skill2Btn = $('#btn-skill2');
+    const formBtn = $('#btn-form');
     const atkBtn = $('#btn-attack');
     const setText = (btn, sel, txt) => { if (!btn) return; const el = btn.querySelector(sel); if (el) el.textContent = txt; };
-    if (isChariot) {
+    const setHidden = (btn, hidden) => { if (btn) btn.classList.toggle('hidden', !!hidden); };
+    const setLocked = (btn, locked) => { if (btn) btn.classList.toggle('locked', !!locked); };
+
+    const p = S.game && S.game.player;
+    const titanForm = Number(form) || (p && p.form) || 1;
+    const flying = !!(p && p.flying && role === 'proto1');
+
+    setHidden(skill2Btn, true);
+    setHidden(formBtn, true);
+    setHidden(skillBtn, false);
+    setLocked(skillBtn, false);
+    setLocked(skill2Btn, false);
+    setLocked(atkBtn, false);
+
+    if (role === 'titan10') {
+      if (avatarEl) avatarEl.textContent = titanForm === 1 ? '🛡️' : '🦾';
+      setHidden(skillBtn, false);
+      setHidden(skill2Btn, false);
+      setHidden(formBtn, false);
+      setText(atkBtn, '.icon', titanForm === 1 ? '🛡️' : '👊');
+      setText(atkBtn, '.label', titanForm === 1 ? '盾击' : '手臂');
+      setText(skillBtn, '.icon', '🔥'); setText(skillBtn, '.label', '核心');
+      setText(skill2Btn, '.icon', '🦘'); setText(skill2Btn, '.label', '飞扑');
+      setText(formBtn, '.icon', titanForm === 1 ? '✊' : '🛡️');
+      setText(formBtn, '.label', titanForm === 1 ? '切空手' : '切持盾');
+      // 持盾形态：核心/飞扑锁定，只能盾击
+      setLocked(skillBtn, titanForm === 1);
+      setLocked(skill2Btn, titanForm === 1);
+    } else if (role === 'proto1') {
+      if (avatarEl) avatarEl.textContent = '🚀';
+      setHidden(skillBtn, false);
+      setHidden(skill2Btn, false);
+      setText(atkBtn, '.icon', '👊'); setText(atkBtn, '.label', '手臂');
+      setText(skillBtn, '.icon', '🔥'); setText(skillBtn, '.label', '核心');
+      setText(skill2Btn, '.icon', '✈️'); setText(skill2Btn, '.label', '飞行');
+      // 飞行期间：普攻 + 核心 + 其它技能全部锁定
+      setLocked(atkBtn, flying);
+      setLocked(skillBtn, flying);
+      setLocked(skill2Btn, flying);
+    } else if (isChariot) {
       if (avatarEl) avatarEl.textContent = '🛡️';
       setText(skillBtn, '.icon', '⚡'); setText(skillBtn, '.label', '激光');
       setText(atkBtn, '.icon', '🔫'); setText(atkBtn, '.label', '子弹');
@@ -4616,9 +5733,10 @@
     const roleKey = S.game.currentRole();
     const p = S.game.player;
     $('#hud-role').textContent = ROLE_NAMES[roleKey] || '监控人';
-    syncRoleUI(roleKey, p.stage);
+    syncRoleUI(roleKey, p.stage, p.form);
+    S.game.syncViewUI();
     const full = stageName(p.stage, roleKey);
-    $('#hud-stage').textContent = full;
+    S.game.updateStageUI();
     setSync('ok', S.mode === 'local' ? '本地存档已读取' : '存档已读取');
     const tag = S.mode === 'local' ? '本地档案' : '档案';
     toast(`${tag}载入：${full} · 击杀 ${p.kills}`, 'good');
@@ -4626,6 +5744,8 @@
     if (roleKey === 'speakerman' && p.stage === 2) toast('大型音响人已就位，音浪准备开轰', '');
     if (roleKey === 'cameraman' && p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
     if (roleKey === 'cameraman' && p.stage === 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
+    if (roleKey === 'titan10') toast('泰坦监控人1.0 出击：F 切换持盾/空手形态；空手形态 K 核心、L 飞扑', 'good');
+    if (roleKey === 'proto1') toast('原型机1号 出击：K 核心喷射，L 固定高度飞行（飞行中禁攻击）', 'good');
   }
 
   /* ==================== 启动流程 ==================== */
@@ -4892,7 +6012,7 @@
     $$('.role-card').forEach((card) => {
       card.addEventListener('click', () => {
         const role = card.dataset.role;
-        if (role !== 'cameraman' && role !== 'speakerman') {
+        if (role !== 'cameraman' && role !== 'speakerman' && role !== 'titan10' && role !== 'proto1') {
           toast('电视人后期添加，先别急', 'bad');
           return;
         }
@@ -4908,6 +6028,16 @@
           if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
           if (ct) ct.textContent = '确认选择「音响人」？';
           if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。音响人进化线：小型 → 中型 → 大型（终点）。';
+        } else if (role === 'titan10') {
+          if (pn) pn.textContent = '泰坦监控人1.0';
+          if (pnote) pnote.textContent = '双形态 · 身高 4m · 持盾盾击 / 空手核心+飞扑';
+          if (ct) ct.textContent = '确认选择「泰坦监控人1.0」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。泰坦监控人1.0（身高 4m）：形态1持盾（盾牌攻击、减伤50%），形态2空手（手臂普攻、K 核心喷射3秒、L 飞扑）。HP 1800 · 伤害 72。';
+        } else if (role === 'proto1') {
+          if (pn) pn.textContent = '原型机1号';
+          if (pnote) pnote.textContent = '扩展单位 · 身高 3.2m · 飞行 / 核心（弱于泰坦1.0）';
+          if (ct) ct.textContent = '确认选择「原型机1号」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。原型机1号（身高 3.2m，扩展单位，弱于泰坦监控人1.0）：K 核心喷射3秒，L 固定高度飞行（期间不可攻击/其他技能，可闪避部分攻击）。HP 900 · 伤害 36。';
         } else {
           if (pn) pn.textContent = '监控人';
           if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛 → 反寄生战车';
@@ -4932,7 +6062,7 @@
         deaths: 0,
         playTime: 0,
         bestWave: 1,
-        hp: role === 'speakerman' ? 110 : 100
+        hp: stageData(0, role).hp
       };
 
       if (S.mode === 'local') {

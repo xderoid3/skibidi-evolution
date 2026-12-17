@@ -234,8 +234,8 @@ function writeSave(id, save) {
 
 const NAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_\-]{2,12}$/;
 const FACTION_WHITELIST = new Set(['alliance', 'empire']);
-const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman', 'chariot']);
-const ROLE_MAX_STAGE = { cameraman: 4, tvman: 3, speakerman: 2, chariot: 0 };
+const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman', 'chariot', 'titan10', 'proto1']);
+const ROLE_MAX_STAGE = { cameraman: 4, tvman: 3, speakerman: 2, chariot: 0, titan10: 0, proto1: 0 };
 function maxStageForRole(role) {
   return Object.prototype.hasOwnProperty.call(ROLE_MAX_STAGE, role) ? ROLE_MAX_STAGE[role] : 3;
 }
@@ -650,7 +650,7 @@ async function handleApi(req, res, pathname) {
       }
     }
     const dist = Math.hypot((atk.pos.x || 0) - (tgt.pos.x || 0), (atk.pos.z || 0) - (tgt.pos.z || 0));
-    const maxRange = (kind === 'spiderShot' || kind === 'bullet' || kind === 'laser') ? 30 : 12;
+    const maxRange = (kind === 'spiderShot' || kind === 'bullet' || kind === 'laser' || kind === 'core' || kind === 'pounce') ? 30 : 12;
     if (dist > maxRange) return sendJson(res, 409, { ok: false, code: 'TOO_FAR', message: '距离太远' });
     const dmg = Math.max(1, Math.min(200, Math.round(Number(body.dmg) || 10)));
     tgt.hp = Math.max(0, (Number(tgt.hp) || 0) - dmg);
