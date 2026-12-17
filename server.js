@@ -240,6 +240,13 @@ function maxStageForRole(role) {
   return Object.prototype.hasOwnProperty.call(ROLE_MAX_STAGE, role) ? ROLE_MAX_STAGE[role] : 3;
 }
 
+// 监控人反寄生战车（stage 4）满能量后，允许二选一进化为泰坦监控人1.0 / 原型机1号
+function isCameramanBranchEvolve(existing, incomingRole) {
+  return !!(existing && existing.role === 'cameraman'
+    && clampInt(existing.stage, 0, 99, 0) >= 4
+    && (incomingRole === 'titan10' || incomingRole === 'proto1'));
+}
+
 function clampInt(value, min, max, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -261,8 +268,8 @@ function sanitizeSave(raw, account, existing) {
   const nextStage = clampInt(src.stage, 0, maxStage, 0);
   // 阶段只进不退（防止存档被手改回退）
   const stage = Math.min(maxStage, Math.max(prevStage, nextStage));
-  // 泰坦线改为预告：不再保存分支
-  const branch = null;
+  // 泰坦/原型机分支：仅在监控人反寄生战车后二选一进化产生；旧分支字段统一为 null
+  const branch = (role === 'titan10' || role === 'proto1') ? role : null;
 
   const save = {
     id: account.id,
@@ -281,7 +288,7 @@ function sanitizeSave(raw, account, existing) {
     updatedAt: Date.now()
   };
   if (!save.role) save.role = null;
-  if (existing && existing.role) save.role = existing.role;
+  if (existing && existing.role && !isCameramanBranchEvolve(existing, role)) save.role = existing.role;
   if (existing && existing.faction) save.faction = existing.faction;
   return save;
 }
@@ -476,7 +483,8 @@ async function handleApi(req, res, pathname) {
     const existing = readSave(account.id);
 
     const incomingRole = body.save && body.save.role;
-    if (existing && existing.role && incomingRole && incomingRole !== existing.role) {
+    if (existing && existing.role && incomingRole && incomingRole !== existing.role
+      && !isCameramanBranchEvolve(existing, incomingRole)) {
       return sendJson(res, 409, { ok: false, code: 'ROLE_LOCKED', message: '角色已锁定，无法串改（这是阵营规矩）' });
     }
 
