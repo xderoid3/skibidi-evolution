@@ -7,12 +7,13 @@
   'use strict';
 
   /* ==================== 常量 ==================== */
-  // 监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）
+  // 监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车（终点，监控研发的终极装甲载具）
   const CAMERAMAN_STAGES = [
     { name: '小监控人', short: '小型', scale: 0.72, hp: 100, dmg: 10, speed: 4.4, xpNext: 180, radius: 0.42 },
     { name: '中型监控人', short: '中型', scale: 0.95, hp: 180, dmg: 18, speed: 4.7, xpNext: 560, radius: 0.54 },
     { name: '大型监控人', short: '大型', scale: 1.25, hp: 320, dmg: 30, speed: 5.0, xpNext: 1400, radius: 0.68 },
-    { name: '蜘蛛监控人', short: '蜘蛛', scale: 1.52, hp: 560, dmg: 48, speed: 5.7, xpNext: null, radius: 0.95 }
+    { name: '蜘蛛监控人', short: '蜘蛛', scale: 1.52, hp: 560, dmg: 48, speed: 5.7, xpNext: 2600, radius: 0.95 },
+    { name: '反寄生战车', short: '战车', scale: 1.08, hp: 760, dmg: 38, speed: 5.5, xpNext: null, radius: 1.02 }
   ];
   // 音响人进化线：小型音响人 → 中型音响人 → 大型音响人（终点）
   const SPEAKERMAN_STAGES = [
@@ -20,9 +21,9 @@
     { name: '中型音响人', short: '中音响', scale: 0.98, hp: 200, dmg: 20, speed: 4.8, xpNext: 600, radius: 0.56 },
     { name: '大型音响人', short: '大音响', scale: 1.32, hp: 360, dmg: 34, speed: 5.0, xpNext: null, radius: 0.74 }
   ];
-  // 反寄生战车：固定单形态（无进化线），普攻连射子弹，技能释放青蓝高能激光
+  // 旧版独立反寄生战车存档兼容：数值与监控人 Stage 4 对齐
   const CHARIOT_STAGES = [
-    { name: '反寄生战车', short: '战车', scale: 1.0, hp: 520, dmg: 24, speed: 5.2, xpNext: null, radius: 0.98 }
+    { name: '反寄生战车', short: '战车', scale: 1.08, hp: 760, dmg: 38, speed: 5.5, xpNext: null, radius: 1.02 }
   ];
   // 泰坦线：仅为预告，不在当前可玩进化链里
   const TITAN_PREVIEW = [
@@ -68,9 +69,9 @@
   const TIPS = [
     'WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳',
     '按 K 释放闪光爆爆，范围眩晕所有马桶人',
-    '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人',
+    '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车',
     '音响人线：小型 → 中型 → 大型（终点）',
-    '反寄生战车：普攻连射子弹，按 K 发射贯穿激光',
+    '反寄生战车是监控人研发的终极形态：普攻连射子弹，按 K 发射贯穿激光',
     '泰坦线只是预告，当前版本不可进化',
     '中型马桶人只在中等/大型阶段刷新，击杀 +100 能量',
     '右上角 🎵 开关《双王》BGM，🔊 是音效总开关'
@@ -1961,7 +1962,7 @@
       const st = clamp(stage, 0, maxStageOf(role));
       let g;
       if (role === 'speakerman') g = createSpeakerman(st);
-      else if (role === 'chariot') g = createAntiParasiteChariot();
+      else if (role === 'chariot' || st >= 4) g = createAntiParasiteChariot();
       else if (st >= 3) g = createSpiderCameraman();
       else g = createCameraman(st);
       g.position.copy(p.pos);
@@ -2367,14 +2368,15 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.attackCd > 0) return;
-      if (this.currentRole() === 'chariot') {
-        // 反寄生战车：双联机炮连射子弹
+      const role = this.currentRole();
+      if (role === 'chariot' || (role === 'cameraman' && p.stage >= 4)) {
+        // 反寄生战车（监控人 Stage 4 / 旧版独立角色）：双联机炮连射子弹
         p.attackCd = 0.22;
         p.punchT = 0.18;
         this.fireChariotBullet();
         return;
       }
-      if (this.currentRole() === 'cameraman' && p.stage >= 3) {
+      if (role === 'cameraman' && p.stage === 3) {
         // 蜘蛛监控人：远程主炮
         p.attackCd = 0.42;
         p.punchT = 0.26;
@@ -2420,7 +2422,8 @@
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.skillCd > 0) return;
       p.skillCd = SKILL_CD;
-      if (this.currentRole() === 'chariot') {
+      const skillRole = this.currentRole();
+      if (skillRole === 'chariot' || (skillRole === 'cameraman' && p.stage >= 4)) {
         AudioFX.skill();
         this.fireChariotLaser();
         return;
@@ -2515,9 +2518,10 @@
       this.buildPlayerModel(p.stage);
       this.evolving = true;
       this.uiPaused = true;
-      const isSpider = role === 'cameraman' && p.stage >= 3;
+      const isChariot = role === 'cameraman' && p.stage >= 4;
+      const isSpider = role === 'cameraman' && p.stage === 3;
       const isBig = p.stage >= 2;
-      const fxScale = isSpider ? 1.7 : (isBig ? 1.25 : 1);
+      const fxScale = isSpider ? 1.7 : (isChariot ? 1.65 : (isBig ? 1.25 : 1));
       this.ringEffect(p.pos, role === 'speakerman' ? 0xffc857 : 0x4fe3ff, 12 * fxScale, 1.1);
       this.ringEffect(p.pos, 0xffc857, 8 * fxScale, 0.8);
       this.ringEffect(p.pos, role === 'speakerman' ? 0x4fe3ff : 0xa970ff, 5 * fxScale, 0.6);
@@ -2534,7 +2538,8 @@
       const DESC_CAM = {
         1: '中型监控人：肩甲、背包、天线全部升级。更抗揍，也更疼。',
         2: '大型监控人：重装胸甲、红色主镜头、护腕全部上线。',
-        3: '蜘蛛监控人：四条机械蛛腿、巨型蓝色主镜头、顶部信号炮——监控人线的终点形态。'
+        3: '蜘蛛监控人：四条机械蛛腿、巨型蓝色主镜头、顶部信号炮。',
+        4: '反寄生战车：监控人研发的终极装甲载具——双联机炮连射子弹，K 技能释放青蓝贯穿激光。'
       };
       const DESC_SPK = {
         1: '中型音响人：肩部双扬声器 + 信号天线，音浪开始成形。',
@@ -2545,12 +2550,16 @@
       if (desc) desc.textContent = DESC[p.stage] || '全面升级完成。';
       if (stats) {
         const pct = Math.max(1, Math.round((next.scale / cur.scale - 1) * 100));
+        const thirdStat = isChariot
+          ? `<div class="evolve-stat"><b>${next.speed}</b><i>移动速度</i></div>`
+          : `<div class="evolve-stat"><b>+${pct}%</b><i>体型增幅</i></div>`;
         stats.innerHTML = `
           <div class="evolve-stat"><b>${next.hp}</b><i>生命上限</i></div>
-          <div class="evolve-stat"><b>${next.dmg}</b><i>近战伤害</i></div>
-          <div class="evolve-stat"><b>+${pct}%</b><i>体型增幅</i></div>
+          <div class="evolve-stat"><b>${next.dmg}</b><i>${isChariot ? '子弹伤害' : '近战伤害'}</i></div>
+          ${thirdStat}
         `;
       }
+      syncRoleUI(role, p.stage);
       showModal('modal-evolve');
       saveNow(true);
     }
@@ -2834,8 +2843,9 @@
     /* ---------- 相机 ---------- */
     updateCamera(dt) {
       const p = this.player;
-      const spider = this.currentRole() === 'cameraman' && p.stage >= 3;
-      const chariot = this.currentRole() === 'chariot';
+      const camRole = this.currentRole();
+      const chariot = camRole === 'chariot' || (camRole === 'cameraman' && p.stage >= 4);
+      const spider = camRole === 'cameraman' && p.stage === 3;
       const targetY = chariot ? 1.55 : (spider ? 1.75 : p.pos.y + 1.15 + p.stage * 0.18);
       const zoom = chariot ? 1.35 : (spider ? 1.62 : 1);
       const dist = this.camDist * zoom;
@@ -3564,13 +3574,14 @@
     const st = Math.max(0, Math.min(maxStageOf(role), Number(pl.stage) || 0));
     let g;
     if (role === 'speakerman') g = createSpeakerman(st);
-    else if (role === 'chariot') g = createAntiParasiteChariot();
+    else if (role === 'chariot' || st >= 4) g = createAntiParasiteChariot();
     else if (st >= 3) g = createSpiderCameraman();
     else g = createCameraman(st);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
     const label = makeRemoteLabel(pl.name, pl.faction, role, st);
     let labelY = st === 2 ? 3.0 : 2.35;
-    if (role === 'cameraman' && st >= 3) labelY = 3.7;
+    if (role === 'cameraman' && st === 3) labelY = 3.7;
+    if (role === 'cameraman' && st >= 4) labelY = 3.3;
     if (role === 'speakerman' && st === 2) labelY = 3.2;
     if (role === 'chariot') labelY = 3.3;
     label.position.y = labelY;
@@ -4555,6 +4566,23 @@
   }
 
   /* ==================== 进入游戏 ==================== */
+  function syncRoleUI(role, stage) {
+    const isChariot = role === 'chariot' || (role === 'cameraman' && Number(stage) >= 4);
+    const avatarEl = $('#hud-avatar');
+    const skillBtn = $('#btn-skill');
+    const atkBtn = $('#btn-attack');
+    const setText = (btn, sel, txt) => { if (!btn) return; const el = btn.querySelector(sel); if (el) el.textContent = txt; };
+    if (isChariot) {
+      if (avatarEl) avatarEl.textContent = '🛡️';
+      setText(skillBtn, '.icon', '⚡'); setText(skillBtn, '.label', '激光');
+      setText(atkBtn, '.icon', '🔫'); setText(atkBtn, '.label', '子弹');
+    } else {
+      if (avatarEl) avatarEl.textContent = role === 'speakerman' ? '🔊' : '📹';
+      setText(skillBtn, '.icon', '💥'); setText(skillBtn, '.label', '闪光');
+      setText(atkBtn, '.icon', '👊'); setText(atkBtn, '.label', '攻击');
+    }
+  }
+
   function enterGame() {
     if (!S.save) return;
     if (!S.game) {
@@ -4586,45 +4614,18 @@
     $('#hud-name').textContent = name;
     $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
     const roleKey = S.game.currentRole();
-    $('#hud-role').textContent = ROLE_NAMES[roleKey] || '监控人';
-    const avatarEl = $('#hud-avatar');
-    const skillBtn = $('#btn-skill');
-    const atkBtn = $('#btn-attack');
-    if (roleKey === 'chariot') {
-      if (avatarEl) avatarEl.textContent = '🛡️';
-      if (skillBtn) {
-        const si = skillBtn.querySelector('.icon'); const sl = skillBtn.querySelector('.label');
-        if (si) si.textContent = '⚡';
-        if (sl) sl.textContent = '激光';
-      }
-      if (atkBtn) {
-        const ai = atkBtn.querySelector('.icon'); const al = atkBtn.querySelector('.label');
-        if (ai) ai.textContent = '🔫';
-        if (al) al.textContent = '子弹';
-      }
-    } else {
-      if (avatarEl) avatarEl.textContent = roleKey === 'speakerman' ? '🔊' : '📹';
-      if (skillBtn) {
-        const si = skillBtn.querySelector('.icon'); const sl = skillBtn.querySelector('.label');
-        if (si) si.textContent = '💥';
-        if (sl) sl.textContent = '闪光';
-      }
-      if (atkBtn) {
-        const ai = atkBtn.querySelector('.icon'); const al = atkBtn.querySelector('.label');
-        if (ai) ai.textContent = '👊';
-        if (al) al.textContent = '攻击';
-      }
-    }
     const p = S.game.player;
+    $('#hud-role').textContent = ROLE_NAMES[roleKey] || '监控人';
+    syncRoleUI(roleKey, p.stage);
     const full = stageName(p.stage, roleKey);
     $('#hud-stage').textContent = full;
     setSync('ok', S.mode === 'local' ? '本地存档已读取' : '存档已读取');
     const tag = S.mode === 'local' ? '本地档案' : '档案';
     toast(`${tag}载入：${full} · 击杀 ${p.kills}`, 'good');
-    if (roleKey === 'chariot') toast('反寄生战车已出动：普攻子弹连射，K 技能发射贯穿激光', '');
+    if (roleKey === 'chariot' || (roleKey === 'cameraman' && p.stage >= 4)) toast('反寄生战车已出动：监控科技终极形态，普攻子弹连射，K 技能发射贯穿激光', '');
     if (roleKey === 'speakerman' && p.stage === 2) toast('大型音响人已就位，音浪准备开轰', '');
     if (roleKey === 'cameraman' && p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
-    if (roleKey === 'cameraman' && p.stage >= 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
+    if (roleKey === 'cameraman' && p.stage === 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
   }
 
   /* ==================== 启动流程 ==================== */
@@ -4891,7 +4892,7 @@
     $$('.role-card').forEach((card) => {
       card.addEventListener('click', () => {
         const role = card.dataset.role;
-        if (role !== 'cameraman' && role !== 'speakerman' && role !== 'chariot') {
+        if (role !== 'cameraman' && role !== 'speakerman') {
           toast('电视人后期添加，先别急', 'bad');
           return;
         }
@@ -4902,21 +4903,16 @@
         const pnote = $('#preview-note');
         const ct = $('#confirm-title');
         const cd = $('#confirm-desc');
-        if (role === 'chariot') {
-          if (pn) pn.textContent = '反寄生战车';
-          if (pnote) pnote.textContent = '黑色四轮装甲战车 · 普攻子弹 · K 技能激光';
-          if (ct) ct.textContent = '确认选择「反寄生战车」？';
-          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。反寄生战车：普攻连射子弹，技能释放青蓝贯穿激光（固定单形态）。';
-        } else if (role === 'speakerman') {
+        if (role === 'speakerman') {
           if (pn) pn.textContent = '音响人';
           if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
           if (ct) ct.textContent = '确认选择「音响人」？';
           if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。音响人进化线：小型 → 中型 → 大型（终点）。';
         } else {
           if (pn) pn.textContent = '监控人';
-          if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛监控人';
+          if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛 → 反寄生战车';
           if (ct) ct.textContent = '确认选择「监控人」？';
-          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）。';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车（终点，监控研发的终极形态）。';
         }
         showModal('modal-confirm');
       });
@@ -4936,7 +4932,7 @@
         deaths: 0,
         playTime: 0,
         bestWave: 1,
-        hp: role === 'speakerman' ? 110 : role === 'chariot' ? 520 : 100
+        hp: role === 'speakerman' ? 110 : 100
       };
 
       if (S.mode === 'local') {

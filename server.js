@@ -235,7 +235,7 @@ function writeSave(id, save) {
 const NAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_\-]{2,12}$/;
 const FACTION_WHITELIST = new Set(['alliance', 'empire']);
 const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman', 'chariot']);
-const ROLE_MAX_STAGE = { cameraman: 3, tvman: 3, speakerman: 2, chariot: 0 };
+const ROLE_MAX_STAGE = { cameraman: 4, tvman: 3, speakerman: 2, chariot: 0 };
 function maxStageForRole(role) {
   return Object.prototype.hasOwnProperty.call(ROLE_MAX_STAGE, role) ? ROLE_MAX_STAGE[role] : 3;
 }
@@ -255,7 +255,7 @@ function sanitizeSave(raw, account, existing) {
     ? src.role
     : (existing && existing.role) || null;
 
-  // 阶段上限按角色区分：监控人 0-3（小/中/大/蜘蛛监控人），音响人 0-2（小/中/大音响人），反寄生战车固定 0
+  // 阶段上限按角色区分：监控人 0-4（小/中/大/蜘蛛监控人/反寄生战车），音响人 0-2（小/中/大音响人），旧版独立战车固定 0
   const maxStage = maxStageForRole(role);
   const prevStage = existing ? clampInt(existing.stage, 0, maxStage, 0) : 0;
   const nextStage = clampInt(src.stage, 0, maxStage, 0);

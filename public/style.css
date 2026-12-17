@@ -1754,8 +1754,23 @@ body.touch .hud-tip { display: none; }
 .evo-step.chariot span { color: #4fe3ff; }
 .evo-step.chariot b { color: #d9f8ff; }
 @media (max-width: 900px) {
-  .role-side .evo-strip { display: flex; }
-  .role-side .evo-strip .evo-arrow { transform: none; }
+  .role-side .evo-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .role-side .evo-strip .evo-step {
+    flex: 0 0 138px;
+    min-width: 138px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .role-side .evo-strip .evo-step span { min-width: 0; }
+  .role-side .evo-strip .evo-step i { margin-left: 0; }
+  .role-side .evo-strip .evo-arrow { transform: none; flex: 0 0 auto; }
 }
 
 /* ==================== 《双王》BGM 指示 + 音乐按钮 ==================== */
