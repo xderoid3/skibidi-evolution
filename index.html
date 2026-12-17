@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070d" />
 <title>SKIBIDI EVOLUTION · 监控人进化战争</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070c15'/%3E%3Crect x='14' y='22' width='36' height='22' rx='6' fill='%232a3340'/%3E%3Ccircle cx='32' cy='33' r='8' fill='%234fe3ff'/%3E%3Ccircle cx='32' cy='33' r='3.4' fill='%23071018'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="style.css?v=6.7" />
+<link rel="stylesheet" href="style.css?v=6.8" />
 </head>
 <body>
 <div id="app">
@@ -176,27 +176,17 @@
         <div class="section-head">
           <div class="kicker">STEP 02 · LOCK YOUR UNIT</div>
           <h2>选择角色</h2>
-          <p>监控人、音响人、<b>泰坦监控人1.0</b>、<b>原型机1号</b>现已开放；反寄生战车并入监控人进化线 Stage 4（终点）；电视人后期添加。确认后不可串改。</p>
+          <p>目前开放<b>监控人</b>、<b>音响人</b>两条进化线；监控人进化到反寄生战车后，满能量可在 <b>泰坦监控人1.0</b> 与 <b>原型机1号</b> 中二选一。电视人后期添加，确认后不可串改。</p>
         </div>
         <div class="role-list">
           <button class="role-card available" data-role="cameraman">
             <span class="role-icon">📹</span>
-            <span class="role-info"><b>监控人</b><i>可进化 · 五阶段：小 / 中型 / 大型 / 蜘蛛 / 反寄生战车</i></span>
+            <span class="role-info"><b>监控人</b><i>可进化 · 反寄生战车之后二选一：泰坦1.0 / 原型机1号</i></span>
             <span class="role-arrow">选择 →</span>
           </button>
           <button class="role-card available speaker" data-role="speakerman">
             <span class="role-icon">🔊</span>
             <span class="role-info"><b>音响人</b><i>可进化 · 三阶段：小型 / 中型 / 大型</i></span>
-            <span class="role-arrow">选择 →</span>
-          </button>
-          <button class="role-card available titan10" data-role="titan10">
-            <span class="role-icon">🛡️</span>
-            <span class="role-info"><b>泰坦监控人1.0</b><i>双形态 · 身高 4m · 持盾盾击 / 空手核心+飞扑</i></span>
-            <span class="role-arrow">选择 →</span>
-          </button>
-          <button class="role-card available proto" data-role="proto1">
-            <span class="role-icon">🚀</span>
-            <span class="role-info"><b>原型机1号</b><i>扩展单位 · 身高 3.2m · 飞行 / 核心（弱于泰坦1.0）</i></span>
             <span class="role-arrow">选择 →</span>
           </button>
           <button class="role-card locked" data-role="tvman">
@@ -206,7 +196,7 @@
           </button>
         </div>
 
-        <div class="evo-label">监控人 · 可玩进化线（反寄生战车为监控研发的终极形态）</div>
+        <div class="evo-label">监控人 · 可玩进化线（反寄生战车满能量后，Stage 5 二选一）</div>
         <div class="evo-strip cam-strip">
           <div class="evo-step"><span>STAGE 0</span><b>小监控人</b><i>HP 100 · 伤害 10</i></div>
           <div class="evo-arrow">→</div>
@@ -216,7 +206,10 @@
           <div class="evo-arrow">→</div>
           <div class="evo-step spider"><span>STAGE 3</span><b>蜘蛛监控人</b><i>HP 560 · 伤害 48</i></div>
           <div class="evo-arrow">→</div>
-          <div class="evo-step chariot"><span>STAGE 4 · 终点</span><b>反寄生战车</b><i>HP 760 · 普攻子弹 · K 激光</i></div>
+          <div class="evo-step chariot"><span>STAGE 4</span><b>反寄生战车</b><i>HP 760 · 普攻子弹 · K 激光</i></div>
+          <div class="evo-arrow">→</div>
+          <div class="evo-step titan10"><span>STAGE 5 · 二选一</span><b>泰坦监控人1.0</b><i>4m · 持盾/空手 · 核心 · 飞扑</i></div>
+          <div class="evo-step proto"><span>或</span><b>原型机1号</b><i>3.2m · 核心 · 飞行（较弱）</i></div>
         </div>
 
         <div class="evo-label gold">音响人 · 可玩进化线</div>
@@ -228,14 +221,14 @@
           <div class="evo-step spk"><span>STAGE 2 · 终点</span><b>大型音响人</b><i>HP 360 · 伤害 34</i></div>
         </div>
 
-        <div class="evo-label titan10">泰坦监控人1.0 · 可选独立单位（身高 4m · 双形态）</div>
+        <div class="evo-label titan10">监控人 Stage 5 分支 A · 泰坦监控人1.0（身高 4m · 双形态）</div>
         <div class="evo-strip titan10-strip">
           <div class="evo-step titan10"><span>形态 1 · 持盾</span><b>盾牌攻击</b><i>盾击击退 · 减伤 50%</i></div>
           <div class="evo-arrow">⇄</div>
           <div class="evo-step titan10"><span>形态 2 · 空手</span><b>手臂普攻</b><i>K 核心 3s 蓝粒子 · L 飞扑</i></div>
         </div>
 
-        <div class="evo-label proto">原型机1号 · 扩展单位（身高 3.2m · 弱于泰坦1.0）</div>
+        <div class="evo-label proto">监控人 Stage 5 分支 B · 原型机1号（扩展型 · 身高 3.2m · 弱于泰坦1.0）</div>
         <div class="evo-strip proto-strip">
           <div class="evo-step proto"><span>技能 1 · K</span><b>核心喷射</b><i>3 秒正前方伤害 + 蓝色粒子</i></div>
           <div class="evo-step proto"><span>技能 2 · L</span><b>固定高度飞行</b><i>6 秒 · 闪避部分攻击 · 期间禁攻击/技能</i></div>
@@ -380,6 +373,32 @@
       <button class="btn ghost" data-close="modal-confirm">再想想</button>
       <button class="btn btn-primary" id="btn-confirm-role">锁定并进入战场</button>
     </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal-branch">
+  <div class="modal-card branch-modal">
+    <div class="kicker">STAGE 5 · CHOOSE ONE</div>
+    <h3>监控人终极进化 · 二选一</h3>
+    <p>反寄生战车能量已满！请在下面两条分支中<b>选择其一</b>，选择会永久写入存档，之后不能更改。</p>
+    <div class="branch-grid">
+      <button class="branch-card titan" id="btn-branch-titan">
+        <span class="branch-icon">🛡️</span>
+        <span class="branch-name">泰坦监控人1.0</span>
+        <span class="branch-desc">监控人主力形态 · 身高 4m。双形态：持盾时盾击并减伤 50%；空手手臂普攻，K 核心喷射 3 秒蓝色粒子，L 飞扑敌人。</span>
+        <span class="branch-stats">HP 1800 · 伤害 72 · 4.0m</span>
+        <span class="branch-cta">选择泰坦监控人1.0 →</span>
+      </button>
+      <button class="branch-card proto" id="btn-branch-proto">
+        <span class="branch-icon">🚀</span>
+        <span class="branch-name">原型机1号</span>
+        <span class="branch-desc">监控人扩展实验机 · 身高 3.2m，弱于泰坦1.0。K 核心喷射 3 秒；L 固定高度飞行 6 秒（闪避部分攻击，期间禁攻击/技能）。</span>
+        <span class="branch-stats">HP 900 · 伤害 36 · 3.2m</span>
+        <span class="branch-cta">选择原型机1号 →</span>
+      </button>
+    </div>
+    <div class="branch-foot">二选一 · 选定后不可更改</div>
+    <div class="modal-actions"><button class="btn ghost" data-close="modal-branch">稍后再选</button></div>
   </div>
 </div>
 
@@ -543,6 +562,6 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="config.js"></script>
-<script src="game.js?v=6.7"></script>
+<script src="game.js?v=6.8"></script>
 </body>
 </html>

@@ -7,13 +7,13 @@
   'use strict';
 
   /* ==================== 常量 ==================== */
-  // 监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车（终点，监控研发的终极装甲载具）
+  // 监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车 → 二选一分支（泰坦监控人1.0 / 原型机1号）
   const CAMERAMAN_STAGES = [
     { name: '小监控人', short: '小型', scale: 0.72, hp: 100, dmg: 10, speed: 4.4, xpNext: 180, radius: 0.42 },
     { name: '中型监控人', short: '中型', scale: 0.95, hp: 180, dmg: 18, speed: 4.7, xpNext: 560, radius: 0.54 },
     { name: '大型监控人', short: '大型', scale: 1.25, hp: 320, dmg: 30, speed: 5.0, xpNext: 1400, radius: 0.68 },
     { name: '蜘蛛监控人', short: '蜘蛛', scale: 1.52, hp: 560, dmg: 48, speed: 5.7, xpNext: 2600, radius: 0.95 },
-    { name: '反寄生战车', short: '战车', scale: 1.08, hp: 760, dmg: 38, speed: 5.5, xpNext: null, radius: 1.02 }
+    { name: '反寄生战车', short: '战车', scale: 1.08, hp: 760, dmg: 38, speed: 5.5, xpNext: 3600, radius: 1.02 }
   ];
   // 音响人进化线：小型音响人 → 中型音响人 → 大型音响人（终点）
   const SPEAKERMAN_STAGES = [
@@ -25,11 +25,11 @@
   const CHARIOT_STAGES = [
     { name: '反寄生战车', short: '战车', scale: 1.08, hp: 760, dmg: 38, speed: 5.5, xpNext: null, radius: 1.02 }
   ];
-  // 泰坦监控人1.0：可选独立单位，双形态（持盾 / 空手），身高 4m
+  // 泰坦监控人1.0：监控人反寄生战车之后的 Stage 5 分支（二选一），双形态（持盾 / 空手），身高 4m
   const TITAN10_STAGES = [
     { name: '泰坦监控人1.0', short: '泰坦1.0', scale: 1.0, hp: 1800, dmg: 72, speed: 5.6, xpNext: null, radius: 1.18 }
   ];
-  // 原型机1号：扩展型可选单位，弱于泰坦监控人1.0，身高 3.2m
+  // 原型机1号：监控人反寄生战车之后的 Stage 5 分支（二选一），弱于泰坦监控人1.0，身高 3.2m
   const PROTOTYPE1_STAGES = [
     { name: '原型机1号', short: '原型机', scale: 0.8, hp: 900, dmg: 36, speed: 5.3, xpNext: null, radius: 0.88 }
   ];
@@ -79,11 +79,11 @@
   const TIPS = [
     'WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳',
     '按 K 释放闪光爆爆，范围眩晕所有马桶人',
-    '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车',
+    '监控人线：小监控人 → 中型 → 大型 → 蜘蛛 → 反寄生战车 → 二选一（泰坦1.0 / 原型机1号）',
     '音响人线：小型 → 中型 → 大型（终点）',
-    '反寄生战车是监控人研发的终极形态：普攻连射子弹，按 K 发射贯穿激光',
-    '泰坦监控人1.0：F 切换持盾/空手形态，空手形态 K 核心喷射、L 飞扑',
-    '原型机1号：L 飞行（固定高度、期间禁攻击），K 核心喷射 3 秒',
+    '反寄生战车满 3600 能量后可二选一进化：泰坦监控人1.0 或 原型机1号',
+    '分支 · 泰坦监控人1.0：F 切换持盾/空手形态，空手形态 K 核心喷射、L 飞扑',
+    '分支 · 原型机1号：L 飞行（固定高度、期间禁攻击），K 核心喷射 3 秒',
     '按 V 随时切换第一人称 / 第三人称视角',
     '中型马桶人只在中等/大型阶段刷新，击杀 +100 能量',
     '右上角 🎵 开关《双王》BGM，🔊 是音效总开关'
@@ -2456,8 +2456,8 @@
       p.deaths = Number(s.deaths) || 0;
       p.xp = Number(s.xp) || 0;
       this.wave = 1;
-      p.branch = null;
       this.role = normalizeRole(s.role);
+      p.branch = (this.role === 'titan10' || this.role === 'proto1') ? this.role : null;
       const stage = clamp(Number(s.stage) || 0, 0, maxStageOf(this.role));
       if (p.coreT > 0) this.endCoreChannel();
       p.form = 1;
@@ -3164,11 +3164,99 @@
 
     checkEvolve() {
       const p = this.player;
-      if (p.stage >= this.maxStage()) return;
+      const role = this.currentRole();
       const cur = this.currentStage();
       const need = cur.xpNext;
       if (!need || p.xp < need) return;
+      // 监控人反寄生战车（Stage 4）满能量：不自动进化，弹出二选一分支选择
+      if (role === 'cameraman' && p.stage === 4) {
+        if (this.branchDefer > 0) return;
+        if (!this.uiPaused && !this.evolving && !this.branchChoosing) this.openBranchChoice();
+        return;
+      }
+      if (p.stage >= this.maxStage()) return;
       if (!this.uiPaused && !this.evolving) this.evolve();
+    }
+
+    openBranchChoice() {
+      const p = this.player;
+      if (this.currentRole() !== 'cameraman' || p.stage !== 4) return;
+      const cur = this.currentStage();
+      if (!cur.xpNext || p.xp < cur.xpNext) return;
+      this.evolving = true;
+      this.uiPaused = true;
+      this.branchChoosing = true;
+      AudioFX.evolve();
+      showModal('modal-branch');
+    }
+
+    chooseBranch(branch) {
+      const p = this.player;
+      if (this.currentRole() !== 'cameraman' || p.stage !== 4) return;
+      if (branch !== 'titan10' && branch !== 'proto1') return;
+      const cur = this.currentStage();
+      p.xp = Math.max(0, p.xp - (cur.xpNext || 0));
+      p.branch = branch;
+      this.role = branch;
+      p.stage = 0;
+      p.form = 1;
+      p.flying = false;
+      p.flyT = 0;
+      p.flyOffset = 0;
+      if (this.flyShadow) this.flyShadow.visible = false;
+      p.pounce = null;
+      p.arcY = 0;
+      p.coreT = 0;
+      p.skillCd = 0;
+      p.skill2Cd = 0;
+      p.attackCd = 0;
+      p.punchT = 0;
+      const data = stageData(0, branch);
+      p.maxHp = data.hp;
+      p.hp = data.hp;
+      p.dmg = data.dmg;
+      p.speed = data.speed;
+      p.radius = data.radius;
+      this.buildPlayerModel(0);
+
+      const bm = document.getElementById('modal-branch');
+      if (bm) bm.classList.add('hidden');
+      this.branchChoosing = false;
+      this.evolving = true;
+      this.uiPaused = true;
+
+      const isTitan = branch === 'titan10';
+      const fxScale = isTitan ? 1.8 : 1.55;
+      this.ringEffect(p.pos, isTitan ? 0x4fe3ff : 0xffc857, 12 * fxScale, 1.15);
+      this.ringEffect(p.pos, 0x4fe3ff, 8 * fxScale, 0.85);
+      this.ringEffect(p.pos, isTitan ? 0xa970ff : 0x7cecff, 5 * fxScale, 0.65);
+      this.spawnParticles(new THREE.Vector3(p.pos.x, isTitan ? 2.2 : 1.8, p.pos.z), isTitan ? 0x9ff4ff : 0xffd98a, isTitan ? 46 : 36, isTitan ? 7.2 : 6.2);
+      flashScreen();
+      AudioFX.evolve();
+      this.shake = isTitan ? 0.55 : 0.42;
+
+      const title = $('#evolve-title');
+      const desc = $('#evolve-desc');
+      const stats = $('#evolve-stats');
+      if (title) title.textContent = `进化：${isTitan ? '泰坦监控人1.0' : '原型机1号'}`;
+      if (desc) desc.textContent = isTitan
+        ? '反寄生战车之后的监控科技主力形态：身高 4m，双形态。F 切换持盾/空手：持盾盾击并减伤 50%；空手普攻手臂，K 核心喷射 3 秒蓝色粒子，L 飞扑敌人。'
+        : '反寄生战车之后的扩展实验机：身高 3.2m，弱于泰坦监控人1.0。K 核心喷射 3 秒；L 固定高度飞行 6 秒，期间禁止攻击/技能，可闪避部分攻击。';
+      if (stats) {
+        stats.innerHTML = `
+          <div class="evolve-stat"><b>${data.hp}</b><i>生命上限</i></div>
+          <div class="evolve-stat"><b>${data.dmg}</b><i>基础伤害</i></div>
+          <div class="evolve-stat"><b>${isTitan ? '4.0m' : '3.2m'}</b><i>身高</i></div>
+        `;
+      }
+      syncRoleUI(branch, p.stage, p.form);
+      const hr = $('#hud-role'); if (hr) hr.textContent = ROLE_NAMES[branch] || branch;
+      const av = $('#hud-avatar'); if (av) av.textContent = isTitan ? '🛡️' : '🚀';
+      this.updateStageUI();
+      this.updateHUD(true);
+      showModal('modal-evolve');
+      saveNow(true);
+      toast(isTitan ? '进化成功：泰坦监控人1.0（F 切换持盾/空手）' : '进化成功：原型机1号（K 核心 · L 飞行）', 'good');
     }
 
     evolve() {
@@ -3209,7 +3297,7 @@
         1: '中型监控人：肩甲、背包、天线全部升级。更抗揍，也更疼。',
         2: '大型监控人：重装胸甲、红色主镜头、护腕全部上线。',
         3: '蜘蛛监控人：四条机械蛛腿、巨型蓝色主镜头、顶部信号炮。',
-        4: '反寄生战车：监控人研发的终极装甲载具——双联机炮连射子弹，K 技能释放青蓝贯穿激光。'
+        4: '反寄生战车：双联机炮连射子弹，K 技能释放青蓝贯穿激光。继续攒满 3600 能量，即可在 Stage 5 二选一进化：泰坦监控人1.0 或 原型机1号。'
       };
       const DESC_SPK = {
         1: '中型音响人：肩部双扬声器 + 信号天线，音浪开始成形。',
@@ -3710,7 +3798,7 @@
       const curStage = this.currentStage();
       const xpNext = curStage.xpNext;
       if (xpBar) xpBar.style.width = xpNext ? `${clamp((p.xp / xpNext) * 100, 0, 100)}%` : '100%';
-      if (xpText) xpText.textContent = xpNext ? `${Math.floor(p.xp)} / ${xpNext} 能量` : 'MAX 完全体';
+      if (xpText) xpText.textContent = xpNext ? ((this.currentRole() === 'cameraman' && p.stage === 4 && p.xp >= xpNext) ? '可进化 · 二选一分支' : `${Math.floor(p.xp)} / ${xpNext} 能量`) : 'MAX 完全体';
 
       const waveEl = $('#hud-wave');
       const killsEl = $('#hud-kills');
@@ -3875,9 +3963,10 @@
     el.classList.add('hidden');
     if (S.game) {
       if (id === 'modal-evolve') S.game.evolving = false;
-      if (id === 'modal-branch' && S.game.player && S.game.player.stage === 2) {
+      if (id === 'modal-branch') {
         S.game.evolving = false;
-        S.game.branchDefer = 2.5; // 关掉分支弹窗后稍后再提醒，不卡死
+        S.game.branchChoosing = false;
+        S.game.branchDefer = 5.0; // 关掉分支弹窗后稍后再提醒，不卡死
       }
       S.game.refreshPauseState();
     }
@@ -5531,7 +5620,7 @@
       faction: (S.save && S.save.faction) || 'alliance',
       role: g.currentRole(),
       stage: p.stage,
-      branch: null,
+      branch: p.branch || null,
       xp: Math.floor(p.xp),
       kills: p.kills,
       deaths: p.deaths,
@@ -5740,12 +5829,14 @@
     setSync('ok', S.mode === 'local' ? '本地存档已读取' : '存档已读取');
     const tag = S.mode === 'local' ? '本地档案' : '档案';
     toast(`${tag}载入：${full} · 击杀 ${p.kills}`, 'good');
-    if (roleKey === 'chariot' || (roleKey === 'cameraman' && p.stage >= 4)) toast('反寄生战车已出动：监控科技终极形态，普攻子弹连射，K 技能发射贯穿激光', '');
+    if (roleKey === 'chariot' || (roleKey === 'cameraman' && p.stage >= 4)) {
+      toast(p.stage >= 4 && p.xp >= (stageData(4, 'cameraman').xpNext || 1e9) ? '反寄生战车满能量：点击/继续战斗将弹出分支选择（泰坦1.0 / 原型机1号）' : '反寄生战车已出动：继续攒满 3600 能量，可在 Stage 5 二选一进化', '');
+    }
     if (roleKey === 'speakerman' && p.stage === 2) toast('大型音响人已就位，音浪准备开轰', '');
     if (roleKey === 'cameraman' && p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
     if (roleKey === 'cameraman' && p.stage === 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
-    if (roleKey === 'titan10') toast('泰坦监控人1.0 出击：F 切换持盾/空手形态；空手形态 K 核心、L 飞扑', 'good');
-    if (roleKey === 'proto1') toast('原型机1号 出击：K 核心喷射，L 固定高度飞行（飞行中禁攻击）', 'good');
+    if (roleKey === 'titan10') toast('监控人分支 · 泰坦监控人1.0：F 切换持盾/空手；空手 K 核心、L 飞扑', 'good');
+    if (roleKey === 'proto1') toast('监控人分支 · 原型机1号：K 核心喷射，L 固定高度飞行（飞行中禁攻击）', 'good');
   }
 
   /* ==================== 启动流程 ==================== */
@@ -6012,7 +6103,7 @@
     $$('.role-card').forEach((card) => {
       card.addEventListener('click', () => {
         const role = card.dataset.role;
-        if (role !== 'cameraman' && role !== 'speakerman' && role !== 'titan10' && role !== 'proto1') {
+        if (role !== 'cameraman' && role !== 'speakerman') {
           toast('电视人后期添加，先别急', 'bad');
           return;
         }
@@ -6028,25 +6119,25 @@
           if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
           if (ct) ct.textContent = '确认选择「音响人」？';
           if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。音响人进化线：小型 → 中型 → 大型（终点）。';
-        } else if (role === 'titan10') {
-          if (pn) pn.textContent = '泰坦监控人1.0';
-          if (pnote) pnote.textContent = '双形态 · 身高 4m · 持盾盾击 / 空手核心+飞扑';
-          if (ct) ct.textContent = '确认选择「泰坦监控人1.0」？';
-          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。泰坦监控人1.0（身高 4m）：形态1持盾（盾牌攻击、减伤50%），形态2空手（手臂普攻、K 核心喷射3秒、L 飞扑）。HP 1800 · 伤害 72。';
-        } else if (role === 'proto1') {
-          if (pn) pn.textContent = '原型机1号';
-          if (pnote) pnote.textContent = '扩展单位 · 身高 3.2m · 飞行 / 核心（弱于泰坦1.0）';
-          if (ct) ct.textContent = '确认选择「原型机1号」？';
-          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。原型机1号（身高 3.2m，扩展单位，弱于泰坦监控人1.0）：K 核心喷射3秒，L 固定高度飞行（期间不可攻击/其他技能，可闪避部分攻击）。HP 900 · 伤害 36。';
         } else {
           if (pn) pn.textContent = '监控人';
-          if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛 → 反寄生战车';
+          if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛 → 反寄生战车 → 二选一：泰坦1.0 / 原型机1号';
           if (ct) ct.textContent = '确认选择「监控人」？';
-          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车（终点，监控研发的终极形态）。';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人 → 反寄生战车 → 满能量后二选一：泰坦监控人1.0（4m · 双形态）或 原型机1号（3.2m · 飞行/核心）。分支选定后不可更改。';
         }
         showModal('modal-confirm');
       });
     });
+
+    const bindBranch = (sel, branch) => {
+      const el = $(sel);
+      if (el) el.addEventListener('click', () => {
+        AudioFX.ui();
+        if (S.game) S.game.chooseBranch(branch);
+      });
+    };
+    bindBranch('#btn-branch-titan', 'titan10');
+    bindBranch('#btn-branch-proto', 'proto1');
 
     $('#btn-confirm-role').addEventListener('click', async () => {
       const btn = $('#btn-confirm-role');

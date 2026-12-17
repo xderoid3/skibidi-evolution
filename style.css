@@ -2339,3 +2339,16 @@ body.touch .hud-tip { display: none; }
   .role-wrap { grid-template-columns: minmax(0, 1fr); }
   .role-side .evo-strip { max-width: 100%; }
 }
+
+
+/* Stage 5 监控人分支二选一弹窗 */
+.branch-card.titan { border-color: rgba(79, 227, 255, 0.55); }
+.branch-card.titan .branch-name { color: #9ff4ff; }
+.branch-card.proto { border-color: rgba(255, 200, 87, 0.45); }
+.branch-card.proto .branch-name { color: #ffd98a; }
+.branch-card.proto .branch-cta { color: #ffc857; }
+.branch-card.proto:hover { border-color: #ffc857; box-shadow: 0 14px 34px rgba(150, 110, 30, 0.32); }
+@media (max-width: 640px) {
+  .branch-card { padding: 14px 13px; }
+  .branch-card .branch-name { font-size: 16px; }
+}
