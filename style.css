@@ -1740,6 +1740,19 @@ body.touch .hud-tip { display: none; }
   box-shadow: 0 0 34px rgba(255, 200, 87, 0.14);
 }
 .role-card.speaker .role-arrow { color: #ffc857; }
+.role-card.chariot.available:hover {
+  border-color: #4fe3ff;
+  box-shadow: 0 0 34px rgba(79, 227, 255, 0.18);
+}
+.role-card.chariot .role-arrow { color: #4fe3ff; }
+.role-card.chariot .role-icon { filter: drop-shadow(0 0 8px rgba(79, 227, 255, 0.55)); }
+.evo-label.chariot { color: #4fe3ff; }
+.evo-step.chariot {
+  border-color: rgba(79, 227, 255, 0.45);
+  background: linear-gradient(160deg, rgba(12, 30, 46, 0.85), rgba(6, 12, 20, 0.85));
+}
+.evo-step.chariot span { color: #4fe3ff; }
+.evo-step.chariot b { color: #d9f8ff; }
 @media (max-width: 900px) {
   .role-side .evo-strip { display: flex; }
   .role-side .evo-strip .evo-arrow { transform: none; }

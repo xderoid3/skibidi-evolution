@@ -20,13 +20,25 @@
     { name: '中型音响人', short: '中音响', scale: 0.98, hp: 200, dmg: 20, speed: 4.8, xpNext: 600, radius: 0.56 },
     { name: '大型音响人', short: '大音响', scale: 1.32, hp: 360, dmg: 34, speed: 5.0, xpNext: null, radius: 0.74 }
   ];
+  // 反寄生战车：固定单形态（无进化线），普攻连射子弹，技能释放青蓝高能激光
+  const CHARIOT_STAGES = [
+    { name: '反寄生战车', short: '战车', scale: 1.0, hp: 520, dmg: 24, speed: 5.2, xpNext: null, radius: 0.98 }
+  ];
   // 泰坦线：仅为预告，不在当前可玩进化链里
   const TITAN_PREVIEW = [
     { name: '泰坦监控人3.0 初代', tag: '预告' },
     { name: '泰坦电视2.5', tag: '预告' },
     { name: '泰坦监控2.5「无力以赴」· 超战损', tag: '预告' }
   ];
-  function roleStages(role) { return role === 'speakerman' ? SPEAKERMAN_STAGES : CAMERAMAN_STAGES; }
+  function normalizeRole(role) {
+    if (role === 'speakerman' || role === 'chariot') return role;
+    return 'cameraman';
+  }
+  function roleStages(role) {
+    if (role === 'speakerman') return SPEAKERMAN_STAGES;
+    if (role === 'chariot') return CHARIOT_STAGES;
+    return CAMERAMAN_STAGES;
+  }
   function maxStageOf(role) { return roleStages(role).length - 1; }
   function currentRoleHint() {
     try {
@@ -37,7 +49,7 @@
     return 'cameraman';
   }
   function stageData(stage, role) {
-    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman') ? role : currentRoleHint();
+    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman' || role === 'chariot') ? role : currentRoleHint();
     const arr = roleStages(rr);
     return arr[clamp(Number(stage) || 0, 0, arr.length - 1)];
   }
@@ -48,7 +60,7 @@
     balanced: { label: '均衡', pr: 1.5, shadow: true, shadowSize: 512, particles: 0.6, fogFar: 74, starCount: 380 },
     low: { label: '省电', pr: 1, shadow: false, shadowSize: 256, particles: 0.3, fogFar: 60, starCount: 180 }
   };
-  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人' };
+  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人', chariot: '反寄生战车' };
   const FACTION_NAMES = { alliance: '联盟', empire: '帝国' };
   const SKILL_CD = 9;
   const AUTO_SAVE = 15;
@@ -58,6 +70,7 @@
     '按 K 释放闪光爆爆，范围眩晕所有马桶人',
     '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人',
     '音响人线：小型 → 中型 → 大型（终点）',
+    '反寄生战车：普攻连射子弹，按 K 发射贯穿激光',
     '泰坦线只是预告，当前版本不可进化',
     '中型马桶人只在中等/大型阶段刷新，击杀 +100 能量',
     '右上角 🎵 开关《双王》BGM，🔊 是音效总开关'
@@ -1428,6 +1441,128 @@
     return g;
   }
 
+  /* ==================== 反寄生战车 3D 模型（黑色四轮装甲车 + 青蓝发光环激光炮塔） ==================== */
+  function createAntiParasiteChariot() {
+    const g = new THREE.Group();
+    const refs = { chariotWheels: [] };
+    const armor = new THREE.MeshStandardMaterial({ color: 0x171d26, roughness: 0.45, metalness: 0.82 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: 0x0a0e14, roughness: 0.58, metalness: 0.76 });
+    const edge = new THREE.MeshStandardMaterial({ color: 0x354254, roughness: 0.36, metalness: 0.88 });
+    const plate = new THREE.MeshStandardMaterial({ color: 0xb9c4d1, roughness: 0.38, metalness: 0.62 });
+    const tire = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.92, metalness: 0.12 });
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0x0a2c3d, emissive: 0x35d9ff, emissiveIntensity: 2.5, roughness: 0.18 });
+    const bulletTipMat = new THREE.MeshBasicMaterial({ color: 0xffe27a });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.95 });
+
+    // ---- 车体底盘 ----
+    addBox(g, 2.2, 0.46, 3.45, 0, 0.72, 0, armorDark);
+    addBox(g, 2.45, 0.62, 3.55, 0, 0.98, 0, armor);
+    addBox(g, 1.9, 0.16, 2.9, 0, 1.32, -0.12, armorDark);
+    // 侧面白色装甲板 + 青色能量条
+    [-1.25, 1.25].forEach((sx) => {
+      addBox(g, 0.1, 0.34, 1.25, sx, 1.04, 0.12, plate);
+      addBox(g, 0.12, 0.07, 1.9, sx, 0.8, 0, glowMat);
+      addBox(g, 0.09, 0.2, 0.28, sx, 1.27, 0.75, plate);
+    });
+    // 车头斜甲 + 撞角
+    const glacis = addBox(g, 2.46, 0.18, 1.15, 0, 1.23, 1.67, armor);
+    glacis.rotation.x = 0.38;
+    const frontPlate = addBox(g, 1.2, 0.12, 0.62, 0, 1.37, 1.66, plate);
+    frontPlate.rotation.x = 0.38;
+    addBox(g, 2.55, 0.26, 0.2, 0, 0.62, 1.96, armorDark);
+    addBox(g, 0.26, 0.46, 0.26, -1.0, 0.72, 2.02, edge);
+    addBox(g, 0.26, 0.46, 0.26, 1.0, 0.72, 2.02, edge);
+    // 前大灯（青蓝）
+    addBox(g, 0.34, 0.13, 0.08, -0.74, 1.0, 1.84, glowMat);
+    addBox(g, 0.34, 0.13, 0.08, 0.74, 1.0, 1.84, glowMat);
+    // 车尾引擎舱 + 双排气 + 天线
+    addBox(g, 2.05, 0.5, 0.8, 0, 1.3, -1.48, armorDark);
+    addBox(g, 1.5, 0.12, 0.62, 0, 1.6, -1.48, edge);
+    [-0.68, 0.68].forEach((ex) => {
+      addCyl(g, 0.1, 0.46, ex, 1.42, -1.96, edge, Math.PI / 2);
+      addCyl(g, 0.068, 0.08, ex, 1.42, -2.2, glowMat, Math.PI / 2);
+    });
+    addCyl(g, 0.022, 0.78, -1.02, 2.02, -1.5, edge);
+    addSphere(g, 0.07, 0.07, 0.07, -1.02, 2.44, -1.5, glowMat);
+    addCyl(g, 0.02, 0.42, 1.02, 1.86, -1.5, edge);
+
+    // ---- 四个大轮：轮毂青色发光，随移动滚动 ----
+    const wheelPos = [[-1.34, 1.14], [1.34, 1.14], [-1.34, -1.14], [1.34, -1.14]];
+    wheelPos.forEach(([wx, wz]) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(wx, 0.52, wz);
+      g.add(pivot);
+      const wheel = addCyl(pivot, 0.5, 0.46, 0, 0, 0, tire);
+      wheel.rotation.z = Math.PI / 2;
+      const hub = addCyl(pivot, 0.27, 0.5, 0, 0, 0, armor);
+      hub.rotation.z = Math.PI / 2;
+      const hubGlow = addCyl(pivot, 0.17, 0.53, 0, 0, 0, glowMat);
+      hubGlow.rotation.z = Math.PI / 2;
+      // 胎纹块，滚动时肉眼可见
+      for (let t = 0; t < 6; t++) {
+        const a = (t / 6) * Math.PI * 2;
+        const tread = addBox(pivot, 0.5, 0.11, 0.16, 0, Math.sin(a) * 0.5, Math.cos(a) * 0.5, armorDark);
+        tread.rotation.x = -a;
+      }
+      // 轮眉
+      addBox(g, 0.72, 0.1, 1.24, wx > 0 ? 1.3 : -1.3, 1.12, wz, armorDark);
+      refs.chariotWheels.push(pivot);
+    });
+
+    // ---- 顶部激光炮塔（青蓝发光环 + 主激光炮 + 双联子弹机炮） ----
+    const turret = new THREE.Group();
+    turret.position.set(0, 1.38, 0.06);
+    g.add(turret);
+    refs.turret = turret;
+    refs.turretBaseZ = 0.06;
+    addCyl(turret, 0.72, 0.22, 0, 0.11, 0, armorDark);
+    addCyl(turret, 0.58, 0.26, 0, 0.28, -0.05, armor);
+    // 青蓝色发光环（反寄生标志）
+    const ringA = new THREE.Mesh(GEO.ringLens, ringMat);
+    ringA.rotation.x = Math.PI / 2;
+    ringA.scale.set(1.36, 1.36, 0.7);
+    ringA.position.set(0, 0.36, 0.02);
+    turret.add(ringA);
+    refs.laserRing = ringA;
+    refs.laserRingMat = ringMat;
+    const ringB = new THREE.Mesh(GEO.torus, new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.85 }));
+    ringB.rotation.x = Math.PI / 2;
+    ringB.scale.set(0.98, 0.98, 0.7);
+    ringB.position.set(0, 0.37, 0.02);
+    turret.add(ringB);
+    // 炮塔侧甲
+    [-0.5, 0.5].forEach((sx) => {
+      addBox(turret, 0.26, 0.42, 1.15, sx, 0.5, 0.2, armor);
+      addBox(turret, 0.1, 0.2, 0.72, sx * 1.42, 0.58, 0.22, plate);
+    });
+    addBox(turret, 0.62, 0.12, 0.86, 0, 0.7, 0.12, plate);
+    // 主激光炮管（正面 +z）
+    addCyl(turret, 0.17, 1.46, 0, 0.48, 0.56, armorDark, Math.PI / 2);
+    addCyl(turret, 0.22, 0.16, 0, 0.48, 1.32, edge, Math.PI / 2);
+    const muzzleGlow = addCyl(turret, 0.13, 0.08, 0, 0.48, 1.42, glowMat, Math.PI / 2);
+    refs.muzzleGlow = muzzleGlow;
+    const barrelRing = new THREE.Mesh(GEO.torus, ringMat);
+    barrelRing.position.set(0, 0.48, 0.96);
+    barrelRing.scale.set(1.02, 1.02, 0.7);
+    turret.add(barrelRing);
+    refs.barrelRing = barrelRing;
+    // 炮塔顶部传感器镜头
+    addBox(turret, 0.26, 0.18, 0.24, 0, 0.84, 0.5, armorDark);
+    addCyl(turret, 0.075, 0.06, 0, 0.84, 0.64, glowMat, Math.PI / 2);
+    // 双联子弹机炮（普攻）
+    [-0.42, 0.42].forEach((bx) => {
+      addBox(turret, 0.22, 0.22, 0.72, bx, 0.44, 0.42, armorDark);
+      addCyl(turret, 0.07, 0.92, bx, 0.46, 1.02, edge, Math.PI / 2);
+      addCyl(turret, 0.048, 0.06, bx, 0.46, 1.49, bulletTipMat, Math.PI / 2);
+    });
+    addBox(turret, 0.18, 0.08, 0.5, 0, 0.64, -0.52, armorDark);
+
+    g.scale.setScalar(1.02);
+    g.userData.refs = refs;
+    g.userData.kind = 'chariot';
+    return g;
+  }
+
   /* ==================== 角色预览渲染器 ==================== */
   const Preview = {
     inited: false,
@@ -1507,12 +1642,17 @@
     },
     setRole(role) {
       if (!this.init()) return;
-      const r = role === 'speakerman' ? 'speakerman' : 'cameraman';
+      const r = normalizeRole(role);
       if (this.role === r && this.group) return;
       this.role = r;
       if (this.group) this.scene.remove(this.group);
       try {
-        this.group = r === 'speakerman' ? createSpeakerman(1) : createCameraman(1);
+        if (r === 'speakerman') this.group = createSpeakerman(1);
+        else if (r === 'chariot') {
+          this.group = createAntiParasiteChariot();
+          this.group.scale.setScalar(0.45);
+          this.group.position.y = 0.72;
+        } else this.group = createCameraman(1);
       } catch (e) {
         this.group = createCameraman(1);
       }
@@ -1538,7 +1678,7 @@
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.quality = S.quality || 'high';
-      this.role = (S.save && S.save.role === 'speakerman') ? 'speakerman' : 'cameraman';
+      this.role = normalizeRole(S.save && S.save.role);
       this.fps = 60;
       this._fpsFrames = 0;
       this._fpsTime = 0;
@@ -1821,6 +1961,7 @@
       const st = clamp(stage, 0, maxStageOf(role));
       let g;
       if (role === 'speakerman') g = createSpeakerman(st);
+      else if (role === 'chariot') g = createAntiParasiteChariot();
       else if (st >= 3) g = createSpiderCameraman();
       else g = createCameraman(st);
       g.position.copy(p.pos);
@@ -1949,7 +2090,7 @@
       p.xp = Number(s.xp) || 0;
       this.wave = 1;
       p.branch = null;
-      this.role = (s.role === 'speakerman') ? 'speakerman' : 'cameraman';
+      this.role = normalizeRole(s.role);
       const stage = clamp(Number(s.stage) || 0, 0, maxStageOf(this.role));
       this.setStage(stage, true);
       p.hp = p.maxHp;
@@ -2126,7 +2267,8 @@
       p.yaw = lerpAngle(p.yaw, p.targetYaw, 1 - Math.pow(0.0001, dt));
 
       if (p.group) {
-        p.group.position.set(p.pos.x, p.pos.y + Math.abs(Math.sin(p.walkT * 9)) * 0.02, p.pos.z);
+        const carBob = p.refs && p.refs.chariotWheels ? 0 : Math.abs(Math.sin(p.walkT * 9)) * 0.02;
+        p.group.position.set(p.pos.x, p.pos.y + carBob, p.pos.z);
         p.group.rotation.y = p.yaw;
       }
 
@@ -2141,6 +2283,19 @@
           });
           if (refs.body) refs.body.position.y = 1.28 + Math.abs(Math.sin(p.walkT * 10)) * 0.05 * amp;
           if (refs.topCannon && p.punchT <= 0) refs.topCannon.rotation.x = -0.35 + Math.sin(this.time * 2.2) * 0.08;
+        } else if (refs.chariotWheels) {
+          // 反寄生战车：四轮滚动 + 炮塔后坐力 + 青蓝光环呼吸
+          refs.chariotSpin = (refs.chariotSpin || 0) + (moving ? dt * 9 : 0);
+          refs.chariotWheels.forEach((w) => { w.rotation.x = refs.chariotSpin; });
+          if (refs.turret) {
+            const rec = p.punchT > 0 ? Math.max(0, p.punchT) / 0.3 : 0;
+            refs.turret.position.z = (refs.turretBaseZ || 0) - rec * 0.2;
+          }
+          if (refs.laserRingMat) refs.laserRingMat.opacity = 0.72 + Math.sin(this.time * 4.5) * 0.2;
+          if (refs.laserRing) {
+            const rs = 1.36 + Math.sin(this.time * 3.2) * 0.05;
+            refs.laserRing.scale.set(rs, rs, 0.7);
+          }
         } else {
           const swing = Math.sin(p.walkT * 9) * (moving ? 0.6 : 0.05);
           if (refs.legL) refs.legL.rotation.x = swing;
@@ -2212,6 +2367,13 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.attackCd > 0) return;
+      if (this.currentRole() === 'chariot') {
+        // 反寄生战车：双联机炮连射子弹
+        p.attackCd = 0.22;
+        p.punchT = 0.18;
+        this.fireChariotBullet();
+        return;
+      }
       if (this.currentRole() === 'cameraman' && p.stage >= 3) {
         // 蜘蛛监控人：远程主炮
         p.attackCd = 0.42;
@@ -2258,6 +2420,11 @@
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.skillCd > 0) return;
       p.skillCd = SKILL_CD;
+      if (this.currentRole() === 'chariot') {
+        AudioFX.skill();
+        this.fireChariotLaser();
+        return;
+      }
       AudioFX.skill();
       const radius = 7.5 + p.stage * 0.9;
       this.ringEffect(p.pos, 0x4fe3ff, radius + 1, 0.85);
@@ -2668,8 +2835,9 @@
     updateCamera(dt) {
       const p = this.player;
       const spider = this.currentRole() === 'cameraman' && p.stage >= 3;
-      const targetY = spider ? 1.75 : p.pos.y + 1.15 + p.stage * 0.18;
-      const zoom = spider ? 1.62 : 1;
+      const chariot = this.currentRole() === 'chariot';
+      const targetY = chariot ? 1.55 : (spider ? 1.75 : p.pos.y + 1.15 + p.stage * 0.18);
+      const zoom = chariot ? 1.35 : (spider ? 1.62 : 1);
       const dist = this.camDist * zoom;
       const cosP = Math.cos(this.camPitch);
       const offX = Math.sin(this.camYaw) * cosP * dist;
@@ -2714,6 +2882,22 @@
         const fx = this.effects[i];
         fx.t += dt;
         const k = fx.t / fx.dur;
+        if (fx.kind === 'beam') {
+          const fade = Math.max(0, 1 - k);
+          const pulse = 0.75 + 0.55 * Math.sin(k * Math.PI);
+          fx.parts.forEach((part) => {
+            part.material.opacity = part.userData.baseOpacity * fade;
+            const s = part.userData.baseScale * pulse;
+            part.scale.x = s;
+            part.scale.y = s;
+          });
+          if (k >= 1) {
+            this.scene.remove(fx.mesh);
+            fx.parts.forEach((part) => part.material.dispose());
+            this.effects.splice(i, 1);
+          }
+          continue;
+        }
         const scale = 0.4 + k * fx.radius;
         fx.mesh.scale.setScalar(scale);
         fx.mesh.material.opacity = Math.max(0, (1 - k) * 0.9);
@@ -3167,12 +3351,120 @@
     AudioFX.hit();
   };
 
+  /* 反寄生战车：普攻子弹（双联机炮交替） */
+  Game.prototype.fireChariotBullet = function () {
+    const p = this.player;
+    const dir = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    let best = null, bestD = 26;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const dx = e.group.position.x - p.pos.x;
+      const dz = e.group.position.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < bestD && d > 0.7) { bestD = d; best = e.group.position; }
+    }
+    if (best) {
+      dir.set(best.x - p.pos.x, 0, best.z - p.pos.z).normalize();
+      p.targetYaw = Math.atan2(dir.x, dir.z);
+      p.yaw = p.targetYaw;
+    }
+    this._chariotSide = -(this._chariotSide || 1); // 左右机炮交替
+    const side = this._chariotSide;
+    const perp = new THREE.Vector3(dir.z, 0, -dir.x);
+    const ox = p.pos.x + dir.x * 1.85 + perp.x * side * 0.34;
+    const oz = p.pos.z + dir.z * 1.85 + perp.z * side * 0.34;
+    const oy = 1.86;
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffe27a });
+    const mesh = new THREE.Mesh(GEO.box, mat);
+    mesh.scale.set(0.11, 0.11, 0.78);
+    mesh.position.set(ox, oy, oz);
+    mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    const halo = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: 0x7ff3ff, transparent: true, opacity: 0.4, depthWrite: false }));
+    halo.scale.set(1.9, 1.9, 1.15);
+    mesh.add(halo);
+    this.scene.add(mesh);
+    this.projectiles.push({ mesh, dir, speed: 52, life: 1.05, dmg: Math.max(8, Math.round(p.dmg)), kind: 'bullet', remoteTry: new Set() });
+    this.spawnParticles(new THREE.Vector3(ox, oy, oz), 0xffe27a, 3, 2.2);
+    this.shake = Math.max(this.shake, 0.035);
+  };
+
+  /* 反寄生战车技能：青蓝贯穿激光（直线范围伤害 + 眩晕） */
+  Game.prototype.fireChariotLaser = function () {
+    const p = this.player;
+    const dir = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    let best = null, bestD = 30;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const dx = e.group.position.x - p.pos.x;
+      const dz = e.group.position.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < bestD && d > 0.7) { bestD = d; best = e.group.position; }
+    }
+    if (best) {
+      dir.set(best.x - p.pos.x, 0, best.z - p.pos.z).normalize();
+      p.targetYaw = Math.atan2(dir.x, dir.z);
+      p.yaw = p.targetYaw;
+    }
+    const LASER_LEN = 26;
+    const originX = p.pos.x + dir.x * 2.15;
+    const originZ = p.pos.z + dir.z * 2.15;
+    const originY = 1.9;
+    const dmg = Math.max(40, Math.round(p.dmg * 3.4));
+    // 光束：外层青光 + 中层青蓝 + 白色核心
+    const beam = new THREE.Group();
+    const mats = [];
+    const mkPart = (w, h, len, color, opacity) => {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+      const m = new THREE.Mesh(GEO.box, mat);
+      m.scale.set(w, h, len);
+      m.userData = { baseOpacity: opacity, baseScale: w, baseH: h };
+      beam.add(m);
+      mats.push(m);
+      return m;
+    };
+    mkPart(0.72, 0.72, LASER_LEN, 0x4fe3ff, 0.24);
+    mkPart(0.3, 0.3, LASER_LEN, 0x8ff4ff, 0.6);
+    mkPart(0.11, 0.11, LASER_LEN, 0xffffff, 0.95);
+    beam.position.set(originX + dir.x * (LASER_LEN / 2), originY, originZ + dir.z * (LASER_LEN / 2));
+    beam.rotation.y = Math.atan2(dir.x, dir.z);
+    this.scene.add(beam);
+    this.effects.push({ kind: 'beam', mesh: beam, parts: mats, t: 0, dur: 0.42 });
+    // 贯穿判定：沿射线方向，宽度 1.7
+    let hits = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const dx = e.group.position.x - originX;
+      const dz = e.group.position.z - originZ;
+      const along = dx * dir.x + dz * dir.z;
+      const perp = Math.abs(dx * dir.z - dz * dir.x);
+      if (along < -0.6 || along > LASER_LEN || perp > 1.7 + (e.radius || 0.5)) continue;
+      e.stun = Math.max(e.stun || 0, 1.6);
+      this.hitEnemy(e, dmg, dir.x, dir.z);
+      this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.1, e.group.position.z), 0x8ff4ff, 8, 3.2);
+      hits += 1;
+    }
+    this.hitRemoteLaser(originX, originZ, dir, LASER_LEN, dmg);
+    this.spawnParticles(new THREE.Vector3(originX, originY, originZ), 0x9ff4ff, 12, 5);
+    this.ringEffect(new THREE.Vector3(p.pos.x + dir.x * 2, p.pos.z + dir.z * 2), 0x4fe3ff, 4.2, 0.55);
+    flashScreen();
+    this.shake = Math.max(this.shake, 0.34);
+    AudioFX.hit();
+    toast(hits > 0 ? `反寄生激光贯穿 ${hits} 个目标` : '反寄生激光已发射', 'good');
+  };
+
   Game.prototype.updateProjectiles = function (dt) {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.life -= dt;
       pr.mesh.position.addScaledVector(pr.dir, pr.speed * dt);
       let dead = pr.life <= 0 || Math.abs(pr.mesh.position.x) > ARENA + 4 || Math.abs(pr.mesh.position.z) > ARENA + 4;
+      if (!dead && pr.kind === 'bullet' && this.pointBlocked(pr.mesh.position.x, pr.mesh.position.z, 0.12)) {
+        this.spawnParticles(pr.mesh.position.clone(), 0xffe27a, 5, 2.4);
+        dead = true;
+      }
       let hit = false;
       if (!dead) {
         for (let j = 0; j < this.enemies.length; j++) {
@@ -3181,7 +3473,7 @@
           const d = Math.hypot(e.group.position.x - pr.mesh.position.x, e.group.position.z - pr.mesh.position.z);
           if (d < (e.radius || 0.5) + 0.85) {
             this.hitEnemy(e, pr.dmg, pr.dir.x, pr.dir.z);
-            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), 0x4fe3ff, 10, 3);
+            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), pr.kind === 'bullet' ? 0xffe27a : 0x4fe3ff, pr.kind === 'bullet' ? 6 : 10, 3);
             hit = true;
             break;
           }
@@ -3196,8 +3488,8 @@
           const d = Math.hypot(rtx - pr.mesh.position.x, rtz - pr.mesh.position.z);
           if (d < 1.3) {
             pr.remoteTry.add(id);
-            if (typeof MP !== 'undefined') MP.sendPvpHit(id, pr.dmg, 'spiderShot');
-            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), 0x4fe3ff, 8, 2.5);
+            if (typeof MP !== 'undefined') MP.sendPvpHit(id, pr.dmg, pr.kind === 'bullet' ? 'bullet' : 'spiderShot');
+            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), pr.kind === 'bullet' ? 0xffe27a : 0x4fe3ff, 8, 2.5);
           }
         }
       }
@@ -3253,11 +3545,26 @@
     }
   };
 
+  Game.prototype.hitRemoteLaser = function (originX, originZ, dir, len, dmg) {
+    if (!this.remotePlayers || !this.remotePlayers.size) return;
+    for (const [id, r] of this.remotePlayers) {
+      if (!this.remotePvpEligible(r.data)) continue;
+      const tx = r.targetX != null ? r.targetX : r.x;
+      const tz = r.targetZ != null ? r.targetZ : r.z;
+      const dx = tx - originX, dz = tz - originZ;
+      const along = dx * dir.x + dz * dir.z;
+      const perp = Math.abs(dx * dir.z - dz * dir.x);
+      if (along < -0.6 || along > len || perp > 2.0) continue;
+      if (typeof MP !== 'undefined') MP.sendPvpHit(id, dmg, 'laser');
+    }
+  };
+
   Game.prototype.makeRemoteGroup = function (pl) {
-    const role = pl.role === 'speakerman' ? 'speakerman' : 'cameraman';
+    const role = normalizeRole(pl.role);
     const st = Math.max(0, Math.min(maxStageOf(role), Number(pl.stage) || 0));
     let g;
     if (role === 'speakerman') g = createSpeakerman(st);
+    else if (role === 'chariot') g = createAntiParasiteChariot();
     else if (st >= 3) g = createSpiderCameraman();
     else g = createCameraman(st);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
@@ -3265,6 +3572,7 @@
     let labelY = st === 2 ? 3.0 : 2.35;
     if (role === 'cameraman' && st >= 3) labelY = 3.7;
     if (role === 'speakerman' && st === 2) labelY = 3.2;
+    if (role === 'chariot') labelY = 3.3;
     label.position.y = labelY;
     g.add(label);
     return g;
@@ -3437,6 +3745,7 @@
       else if (kind === 'spider') g = createSpiderCameraman();
       else if (kind === 'cam2') g = createCameraman(2);
       else if (kind === 'spk2') g = createSpeakerman(2);
+      else if (kind === 'chariot') g = createAntiParasiteChariot();
       else if (kind === 'toiletMedium') g = createToiletMedium();
     }
     if (!g) {
@@ -3457,7 +3766,7 @@
 
   const TEST_ROLE_NAMES = {
     titanMonitor: '泰坦监控人3.0 初代', titanTV: '泰坦电视2.5', titanDamaged: '泰坦监控2.5 超战损',
-    spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', toiletMedium: '中型马桶人（敌方模型）'
+    spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', chariot: '反寄生战车', toiletMedium: '中型马桶人（敌方模型）'
   };
 
   Game.prototype.updateMultiplayerUI = function () {
@@ -3689,7 +3998,7 @@
     async sendPvpHit(targetId, dmg, kind) {
       if (!this.enabled || !S.token || !targetId) return;
       const now = Date.now();
-      const minGap = kind === 'skill' ? 900 : (kind === 'spiderShot' ? 150 : 330);
+      const minGap = kind === 'skill' ? 900 : (kind === 'spiderShot' ? 150 : kind === 'bullet' ? 180 : kind === 'laser' ? 800 : 330);
       const last = this.hitCd.get(targetId) || 0;
       const key = `${kind}:${targetId}`;
       if (now - (this.hitCd.get(key) || 0) < (kind === 'melee' ? 330 : minGap)) return;
@@ -4278,12 +4587,41 @@
     $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
     const roleKey = S.game.currentRole();
     $('#hud-role').textContent = ROLE_NAMES[roleKey] || '监控人';
+    const avatarEl = $('#hud-avatar');
+    const skillBtn = $('#btn-skill');
+    const atkBtn = $('#btn-attack');
+    if (roleKey === 'chariot') {
+      if (avatarEl) avatarEl.textContent = '🛡️';
+      if (skillBtn) {
+        const si = skillBtn.querySelector('.icon'); const sl = skillBtn.querySelector('.label');
+        if (si) si.textContent = '⚡';
+        if (sl) sl.textContent = '激光';
+      }
+      if (atkBtn) {
+        const ai = atkBtn.querySelector('.icon'); const al = atkBtn.querySelector('.label');
+        if (ai) ai.textContent = '🔫';
+        if (al) al.textContent = '子弹';
+      }
+    } else {
+      if (avatarEl) avatarEl.textContent = roleKey === 'speakerman' ? '🔊' : '📹';
+      if (skillBtn) {
+        const si = skillBtn.querySelector('.icon'); const sl = skillBtn.querySelector('.label');
+        if (si) si.textContent = '💥';
+        if (sl) sl.textContent = '闪光';
+      }
+      if (atkBtn) {
+        const ai = atkBtn.querySelector('.icon'); const al = atkBtn.querySelector('.label');
+        if (ai) ai.textContent = '👊';
+        if (al) al.textContent = '攻击';
+      }
+    }
     const p = S.game.player;
     const full = stageName(p.stage, roleKey);
     $('#hud-stage').textContent = full;
     setSync('ok', S.mode === 'local' ? '本地存档已读取' : '存档已读取');
     const tag = S.mode === 'local' ? '本地档案' : '档案';
     toast(`${tag}载入：${full} · 击杀 ${p.kills}`, 'good');
+    if (roleKey === 'chariot') toast('反寄生战车已出动：普攻子弹连射，K 技能发射贯穿激光', '');
     if (roleKey === 'speakerman' && p.stage === 2) toast('大型音响人已就位，音浪准备开轰', '');
     if (roleKey === 'cameraman' && p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
     if (roleKey === 'cameraman' && p.stage >= 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
@@ -4553,30 +4891,30 @@
     $$('.role-card').forEach((card) => {
       card.addEventListener('click', () => {
         const role = card.dataset.role;
-        if (role !== 'cameraman' && role !== 'speakerman') {
+        if (role !== 'cameraman' && role !== 'speakerman' && role !== 'chariot') {
           toast('电视人后期添加，先别急', 'bad');
           return;
         }
         AudioFX.ui();
         S.pendingRole = role;
-        if (role === 'speakerman') {
-          Preview.setRole('speakerman');
-          const pn = $('#preview-name');
-          const pnote = $('#preview-note');
+        Preview.setRole(role);
+        const pn = $('#preview-name');
+        const pnote = $('#preview-note');
+        const ct = $('#confirm-title');
+        const cd = $('#confirm-desc');
+        if (role === 'chariot') {
+          if (pn) pn.textContent = '反寄生战车';
+          if (pnote) pnote.textContent = '黑色四轮装甲战车 · 普攻子弹 · K 技能激光';
+          if (ct) ct.textContent = '确认选择「反寄生战车」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。反寄生战车：普攻连射子弹，技能释放青蓝贯穿激光（固定单形态）。';
+        } else if (role === 'speakerman') {
           if (pn) pn.textContent = '音响人';
           if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
-          const ct = $('#confirm-title');
-          const cd = $('#confirm-desc');
           if (ct) ct.textContent = '确认选择「音响人」？';
           if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。音响人进化线：小型 → 中型 → 大型（终点）。';
         } else {
-          Preview.setRole('cameraman');
-          const pn = $('#preview-name');
-          const pnote = $('#preview-note');
           if (pn) pn.textContent = '监控人';
           if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛监控人';
-          const ct = $('#confirm-title');
-          const cd = $('#confirm-desc');
           if (ct) ct.textContent = '确认选择「监控人」？';
           if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）。';
         }
@@ -4586,7 +4924,7 @@
 
     $('#btn-confirm-role').addEventListener('click', async () => {
       const btn = $('#btn-confirm-role');
-      const role = (S.pendingRole === 'speakerman') ? 'speakerman' : 'cameraman';
+      const role = normalizeRole(S.pendingRole);
       const roleName = ROLE_NAMES[role] || '监控人';
       const base = {
         faction: 'alliance',
@@ -4598,7 +4936,7 @@
         deaths: 0,
         playTime: 0,
         bestWave: 1,
-        hp: role === 'speakerman' ? 110 : 100
+        hp: role === 'speakerman' ? 110 : role === 'chariot' ? 520 : 100
       };
 
       if (S.mode === 'local') {
@@ -4833,7 +5171,7 @@
     S,
     stageName,
     stageData,
-    models: { createCameraman, createSpeakerman, createSpiderCameraman, createToilet, createToiletMedium },
+    models: { createCameraman, createSpeakerman, createSpiderCameraman, createAntiParasiteChariot, createToilet, createToiletMedium },
     music: Music,
     enterGame,
     saveNow,
