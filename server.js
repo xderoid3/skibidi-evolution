@@ -234,7 +234,11 @@ function writeSave(id, save) {
 
 const NAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_\-]{2,12}$/;
 const FACTION_WHITELIST = new Set(['alliance', 'empire']);
-const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman']);
+const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman', 'chariot']);
+const ROLE_MAX_STAGE = { cameraman: 3, tvman: 3, speakerman: 2, chariot: 0 };
+function maxStageForRole(role) {
+  return Object.prototype.hasOwnProperty.call(ROLE_MAX_STAGE, role) ? ROLE_MAX_STAGE[role] : 3;
+}
 
 function clampInt(value, min, max, fallback) {
   const n = Number(value);
@@ -251,8 +255,8 @@ function sanitizeSave(raw, account, existing) {
     ? src.role
     : (existing && existing.role) || null;
 
-  // 阶段上限按角色区分：监控人 0-3（小/中/大/蜘蛛监控人），音响人 0-2（小/中/大音响人）
-  const maxStage = role === 'speakerman' ? 2 : 3;
+  // 阶段上限按角色区分：监控人 0-3（小/中/大/蜘蛛监控人），音响人 0-2（小/中/大音响人），反寄生战车固定 0
+  const maxStage = maxStageForRole(role);
   const prevStage = existing ? clampInt(existing.stage, 0, maxStage, 0) : 0;
   const nextStage = clampInt(src.stage, 0, maxStage, 0);
   // 阶段只进不退（防止存档被手改回退）
@@ -541,7 +545,8 @@ async function handleApi(req, res, pathname) {
     const body = await readBody(req);
     const s = getSession(account);
     if (ROLE_WHITELIST.has(body.role)) s.role = body.role;
-    s.stage = clampInt(body.stage, 0, 4, s.stage || 0);
+    const syncMaxStage = maxStageForRole(s.role);
+    s.stage = clampInt(body.stage, 0, syncMaxStage, Math.min(syncMaxStage, s.stage || 0));
     if (FACTION_WHITELIST.has(body.faction)) s.faction = body.faction;
     if (body.pos && typeof body.pos === 'object') {
       s.pos = { x: Math.max(-60, Math.min(60, Number(body.pos.x) || 0)), z: Math.max(-60, Math.min(60, Number(body.pos.z) || 0)) };
@@ -645,7 +650,7 @@ async function handleApi(req, res, pathname) {
       }
     }
     const dist = Math.hypot((atk.pos.x || 0) - (tgt.pos.x || 0), (atk.pos.z || 0) - (tgt.pos.z || 0));
-    const maxRange = kind === 'spiderShot' ? 30 : 12;
+    const maxRange = (kind === 'spiderShot' || kind === 'bullet' || kind === 'laser') ? 30 : 12;
     if (dist > maxRange) return sendJson(res, 409, { ok: false, code: 'TOO_FAR', message: '距离太远' });
     const dmg = Math.max(1, Math.min(200, Math.round(Number(body.dmg) || 10)));
     tgt.hp = Math.max(0, (Number(tgt.hp) || 0) - dmg);

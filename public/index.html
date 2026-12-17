@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070d" />
 <title>SKIBIDI EVOLUTION · 监控人进化战争</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070c15'/%3E%3Crect x='14' y='22' width='36' height='22' rx='6' fill='%232a3340'/%3E%3Ccircle cx='32' cy='33' r='8' fill='%234fe3ff'/%3E%3Ccircle cx='32' cy='33' r='3.4' fill='%23071018'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="style.css?v=6.3" />
+<link rel="stylesheet" href="style.css?v=6.5" />
 </head>
 <body>
 <div id="app">
@@ -176,7 +176,7 @@
         <div class="section-head">
           <div class="kicker">STEP 02 · LOCK YOUR UNIT</div>
           <h2>选择角色</h2>
-          <p>监控人现在能玩；电视人、音响人后期添加。确认后不可串改。</p>
+          <p>监控人、音响人、反寄生战车现已开放；电视人后期添加。确认后不可串改。</p>
         </div>
         <div class="role-list">
           <button class="role-card available" data-role="cameraman">
@@ -187,6 +187,11 @@
           <button class="role-card available speaker" data-role="speakerman">
             <span class="role-icon">🔊</span>
             <span class="role-info"><b>音响人</b><i>可进化 · 三阶段：小型 / 中型 / 大型</i></span>
+            <span class="role-arrow">选择 →</span>
+          </button>
+          <button class="role-card available chariot" data-role="chariot">
+            <span class="role-icon">🛡️</span>
+            <span class="role-info"><b>反寄生战车</b><i>固定单形态 · 普攻子弹 / 技能激光</i></span>
             <span class="role-arrow">选择 →</span>
           </button>
           <button class="role-card locked" data-role="tvman">
@@ -214,6 +219,13 @@
           <div class="evo-step spk"><span>STAGE 1</span><b>中型音响人</b><i>HP 200 · 伤害 20</i></div>
           <div class="evo-arrow">→</div>
           <div class="evo-step spk"><span>STAGE 2 · 终点</span><b>大型音响人</b><i>HP 360 · 伤害 34</i></div>
+        </div>
+
+        <div class="evo-label chariot">反寄生战车 · 单形态载具</div>
+        <div class="evo-strip chariot-strip">
+          <div class="evo-step chariot"><span>载具 · 固定形态</span><b>反寄生战车</b><i>HP 520 · 伤害 24 · 移速 5.2</i></div>
+          <div class="evo-step chariot"><span>普通攻击</span><b>双联机炮子弹</b><i>远程连射 · 自动瞄准</i></div>
+          <div class="evo-step chariot"><span>技能 K · CD 9s</span><b>反寄生激光</b><i>直线贯穿 · 眩晕 1.6s</i></div>
         </div>
 
         <div class="evo-label dim">泰坦线 · 仅预告（后续版本开放，当前不可进化）</div>
@@ -387,6 +399,7 @@
       <li><b>手机</b>：左半屏拖动出现摇杆移动，右半屏拖动转视角，右下角按钮攻击 / 闪光。</li>
       <li><b>监控人线</b>：小监控人 → 中型监控人 → 大型监控人 → 蜘蛛监控人（终点，四条机械蛛腿 + 巨型蓝色主镜头）。</li>
       <li><b>音响人线</b>：小型音响人 → 中型音响人 → 大型音响人（终点，四单元主音响头 + 双肩扬声器 + 功放背包）。</li>
+      <li><b>反寄生战车</b>：固定单形态（无进化线），黑色四轮装甲车 + 青蓝发光环激光炮塔。普攻双联机炮发射子弹，自动瞄准 26 米内最近敌人；技能 K 发射直线贯穿青蓝激光（射程 26 米、范围眩晕 1.6 秒，冷却 9 秒）。</li>
       <li><b>电视人 / 泰坦线</b>：电视人后期添加；泰坦监控人3.0 初代、泰坦电视2.5、泰坦监控2.5「无力以赴」· 超战损仅作预告展示，当前不可进化。</li>
       <li><b>在线模式存档</b>：每 15 秒自动同步服务器；断线会暂停游戏，重连后继续。没有服务器就进不去在线模式。</li>
       <li><b>本地模式存档</b>：不需要服务器，自动保存在本机浏览器（localStorage），可离线玩；排行榜只显示本机档案。</li>
@@ -478,6 +491,7 @@
         <button data-test-role="spider">蜘蛛监控人</button>
         <button data-test-role="cam2">大型监控人</button>
         <button data-test-role="spk2">大型音响人</button>
+        <button data-test-role="chariot">反寄生战车</button>
         <button data-test-role="toiletMedium">中型马桶人（敌方模型）</button>
         <button data-test-role="reset">恢复我自己的角色</button>
       </div>
@@ -501,6 +515,6 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="config.js"></script>
-<script src="game.js?v=6.3"></script>
+<script src="game.js?v=6.5"></script>
 </body>
 </html>
