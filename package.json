@@ -1,0 +1,13 @@
+{
+  "name": "skibidi-evolution-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SKIBIDI EVOLUTION · 监控人进化战争 存档服务器（纯 Node.js 无第三方依赖）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

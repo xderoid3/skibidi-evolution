@@ -1,0 +1,4829 @@
+/* global THREE */
+/* ============================================================
+   SKIBIDI EVOLUTION · 监控人进化战争
+   前端：Three.js 程序化 3D 模型 + 第三人称战斗 + 服务器存档
+   ============================================================ */
+(() => {
+  'use strict';
+
+  /* ==================== 常量 ==================== */
+  // 监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）
+  const CAMERAMAN_STAGES = [
+    { name: '小监控人', short: '小型', scale: 0.72, hp: 100, dmg: 10, speed: 4.4, xpNext: 180, radius: 0.42 },
+    { name: '中型监控人', short: '中型', scale: 0.95, hp: 180, dmg: 18, speed: 4.7, xpNext: 560, radius: 0.54 },
+    { name: '大型监控人', short: '大型', scale: 1.25, hp: 320, dmg: 30, speed: 5.0, xpNext: 1400, radius: 0.68 },
+    { name: '蜘蛛监控人', short: '蜘蛛', scale: 1.52, hp: 560, dmg: 48, speed: 5.7, xpNext: null, radius: 0.95 }
+  ];
+  // 音响人进化线：小型音响人 → 中型音响人 → 大型音响人（终点）
+  const SPEAKERMAN_STAGES = [
+    { name: '小型音响人', short: '小音响', scale: 0.74, hp: 110, dmg: 11, speed: 4.5, xpNext: 180, radius: 0.44 },
+    { name: '中型音响人', short: '中音响', scale: 0.98, hp: 200, dmg: 20, speed: 4.8, xpNext: 600, radius: 0.56 },
+    { name: '大型音响人', short: '大音响', scale: 1.32, hp: 360, dmg: 34, speed: 5.0, xpNext: null, radius: 0.74 }
+  ];
+  // 泰坦线：仅为预告，不在当前可玩进化链里
+  const TITAN_PREVIEW = [
+    { name: '泰坦监控人3.0 初代', tag: '预告' },
+    { name: '泰坦电视2.5', tag: '预告' },
+    { name: '泰坦监控2.5「无力以赴」· 超战损', tag: '预告' }
+  ];
+  function roleStages(role) { return role === 'speakerman' ? SPEAKERMAN_STAGES : CAMERAMAN_STAGES; }
+  function maxStageOf(role) { return roleStages(role).length - 1; }
+  function currentRoleHint() {
+    try {
+      if (S && S.game && S.game.role) return S.game.role;
+      if (S && S.save && S.save.role) return S.save.role;
+      if (S && S.mode === 'local') return 'cameraman';
+    } catch (e) { /* ignore */ }
+    return 'cameraman';
+  }
+  function stageData(stage, role) {
+    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman') ? role : currentRoleHint();
+    const arr = roleStages(rr);
+    return arr[clamp(Number(stage) || 0, 0, arr.length - 1)];
+  }
+  function stageName(stage, role) { return stageData(stage, role).name; }
+  const LOCAL_KEY = 'sk_local_save_v1';
+  const QUALITY = {
+    high: { label: '高画质', pr: 2, shadow: true, shadowSize: 1024, particles: 1, fogFar: 88, starCount: 600 },
+    balanced: { label: '均衡', pr: 1.5, shadow: true, shadowSize: 512, particles: 0.6, fogFar: 74, starCount: 380 },
+    low: { label: '省电', pr: 1, shadow: false, shadowSize: 256, particles: 0.3, fogFar: 60, starCount: 180 }
+  };
+  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人' };
+  const FACTION_NAMES = { alliance: '联盟', empire: '帝国' };
+  const SKILL_CD = 9;
+  const AUTO_SAVE = 15;
+  const ARENA = 40;
+  const TIPS = [
+    'WASD 移动 · 拖动鼠标转视角 · J / 空格 出拳',
+    '按 K 释放闪光爆爆，范围眩晕所有马桶人',
+    '监控人线：小监控人 → 中型 → 大型 → 蜘蛛监控人',
+    '音响人线：小型 → 中型 → 大型（终点）',
+    '泰坦线只是预告，当前版本不可进化',
+    '中型马桶人只在中等/大型阶段刷新，击杀 +100 能量',
+    '右上角 🎵 开关《双王》BGM，🔊 是音效总开关'
+  ];
+
+  /* ==================== 小工具 ==================== */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function lerpAngle(a, b, t) {
+    let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    return a + d * t;
+  }
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function nowText() {
+    return new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  }
+
+  function toast(msg, kind = '') {
+    const root = $('#toast-root');
+    if (!root) return;
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(() => {
+      el.style.transition = 'opacity .3s, transform .3s';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-6px)';
+      setTimeout(() => el.remove(), 320);
+    }, 2600);
+  }
+
+  /* ==================== 全局状态 ==================== */
+  const S = {
+    token: localStorage.getItem('sk_token') || '',
+    account: null,
+    save: null,
+    screen: 'boot',
+    saving: false,
+    authMode: 'login',
+    pendingRole: 'cameraman',
+    banned: false,
+    kicked: false,
+    game: null,
+    healthBusy: false,
+    mode: 'online',            // online | local
+    serverOnline: false,
+    local: null,
+    localName: '本地监控员',
+    quality: localStorage.getItem('sk_quality') || ((('ontouchstart' in window) || navigator.maxTouchPoints > 0) ? 'balanced' : 'high')
+  };
+  if (!QUALITY[S.quality]) S.quality = 'high';
+
+  function readLocal() {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function writeLocal(save) {
+    try {
+      save.updatedAt = Date.now();
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(save));
+      S.local = save;
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearLocal() {
+    try { localStorage.removeItem(LOCAL_KEY); } catch (e) { /* ignore */ }
+    S.local = null;
+  }
+
+  /* ==================== 音效 ==================== */
+  const AudioFX = {
+    ctx: null,
+    muted: localStorage.getItem('sk_mute') === '1',
+    ensure() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    },
+    tone(freq, dur, type = 'sine', vol = 0.04, slideTo = null) {
+      if (this.muted) return;
+      this.ensure();
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(24, slideTo), t + dur);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    },
+    noise(dur = 0.08, vol = 0.03) {
+      if (this.muted) return;
+      this.ensure();
+      if (!this.ctx) return;
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      const buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const gain = ctx.createGain();
+      gain.gain.value = vol;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t);
+    },
+    punch() { this.tone(150, 0.09, 'square', 0.05, 70); this.noise(0.05, 0.02); },
+    hit() { this.noise(0.1, 0.045); this.tone(220, 0.06, 'triangle', 0.02, 120); },
+    hurt() { this.tone(90, 0.25, 'sawtooth', 0.05, 45); },
+    die() { this.tone(140, 0.6, 'sawtooth', 0.05, 35); },
+    skill() { this.tone(900, 0.3, 'sawtooth', 0.035, 180); this.noise(0.25, 0.04); },
+    evolve() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.3, 'triangle', 0.05), i * 100)); },
+    spawn() { this.tone(70, 0.4, 'sine', 0.03, 35); },
+    ui() { this.tone(720, 0.05, 'square', 0.018); }
+  };
+
+  /* ==================== 背景音乐《双王》 ==================== */
+  function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  const Music = {
+    ctx: null, master: null, dry: null, delay: null, delaySend: null, noiseBuf: null,
+    timer: null, step: 0, nextT: 0, playing: false, bpm: 138, totalSteps: 64,
+    enabled: localStorage.getItem('sk_music') !== '0',
+    title: '双王',
+    init() {
+      const ctx = AudioFX.ctx;
+      if (!ctx || this.ctx === ctx) return;
+      this.ctx = ctx;
+      this.master = ctx.createGain();
+      this.master.gain.value = 0.0001;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -15; comp.knee.value = 18; comp.ratio.value = 5; comp.attack.value = 0.005; comp.release.value = 0.16;
+      this.master.connect(comp); comp.connect(ctx.destination);
+      this.dry = ctx.createGain(); this.dry.gain.value = 1; this.dry.connect(this.master);
+      this.delay = ctx.createDelay(0.8);
+      this.delay.delayTime.value = 0.27;
+      const fb = ctx.createGain(); fb.gain.value = 0.3;
+      this.delaySend = ctx.createGain(); this.delaySend.gain.value = 0.42;
+      this.delaySend.connect(this.delay); this.delay.connect(fb); fb.connect(this.delay); this.delay.connect(this.master);
+      const len = Math.floor(ctx.sampleRate * 1.2);
+      this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const dat = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) dat[i] = Math.random() * 2 - 1;
+    },
+    start() {
+      if (!this.enabled) { updateMusicBtn(); return; }
+      AudioFX.ensure();
+      this.init();
+      if (!this.ctx) return;
+      if (this.playing) { updateMusicBtn(); return; }
+      const ctx = this.ctx;
+      if (ctx.state === 'suspended') ctx.resume();
+      this.playing = true; this.step = 0; this.nextT = ctx.currentTime + 0.12;
+      const t = ctx.currentTime;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setValueAtTime(Math.max(0.0001, this.master.gain.value), t);
+      this.master.gain.linearRampToValueAtTime(0.3, t + 0.5);
+      clearInterval(this.timer);
+      this.timer = setInterval(() => this.tick(), 50);
+      this.tick();
+      updateMusicBtn();
+    },
+    stop() {
+      this.playing = false;
+      if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      if (this.ctx && this.master) {
+        const t = this.ctx.currentTime;
+        this.master.gain.cancelScheduledValues(t);
+        this.master.gain.setTargetAtTime(0.0001, t, 0.08);
+      }
+      updateMusicBtn();
+    },
+    toggle() {
+      this.enabled = !this.enabled;
+      try { localStorage.setItem('sk_music', this.enabled ? '1' : '0'); } catch (e) { /* ignore */ }
+      if (this.enabled) this.start(); else this.stop();
+      return this.enabled;
+    },
+    tick() {
+      if (!this.playing || !this.ctx) return;
+      const ctx = this.ctx;
+      while (this.nextT < ctx.currentTime + 0.15) {
+        if (!AudioFX.muted) this.schedule(this.step, this.nextT);
+        this.nextT += 60 / this.bpm / 4;
+        this.step = (this.step + 1) % this.totalSteps;
+      }
+    },
+    env(g, t, a, d, peak) {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + a);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+    },
+    kick(t) {
+      const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(165, t);
+      o.frequency.exponentialRampToValueAtTime(46, t + 0.12);
+      this.env(g, t, 0.004, 0.22, 0.75);
+      o.connect(g); g.connect(this.dry); o.start(t); o.stop(t + 0.3);
+    },
+    snare(t) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 0.8;
+      const g = ctx.createGain(); this.env(g, t, 0.003, 0.15, 0.3);
+      src.connect(bp); bp.connect(g); g.connect(this.dry); src.start(t); src.stop(t + 0.2);
+      const o = ctx.createOscillator(), g2 = ctx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(195, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+      this.env(g2, t, 0.003, 0.09, 0.18);
+      o.connect(g2); g2.connect(this.dry); o.start(t); o.stop(t + 0.15);
+    },
+    hat(t, open) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7200;
+      const g = ctx.createGain(); this.env(g, t, 0.002, open ? 0.13 : 0.035, open ? 0.1 : 0.07);
+      src.connect(hp); hp.connect(g); g.connect(this.dry); src.start(t); src.stop(t + (open ? 0.2 : 0.08));
+    },
+    cowbell(t, f) {
+      const ctx = this.ctx, g = ctx.createGain();
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.1;
+      this.env(g, t, 0.003, 0.11, 0.11);
+      [1, 1.48].forEach((m) => {
+        const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f * m;
+        o.connect(bp); o.start(t); o.stop(t + 0.16);
+      });
+      bp.connect(g); g.connect(this.dry); g.connect(this.delaySend);
+    },
+    bass(t, f, dur) {
+      const ctx = this.ctx;
+      const saw = ctx.createOscillator(); saw.type = 'sawtooth'; saw.frequency.value = f;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(820, t); lp.frequency.exponentialRampToValueAtTime(240, t + dur);
+      const g = ctx.createGain(); this.env(g, t, 0.008, dur, 0.18);
+      saw.connect(lp); lp.connect(g); g.connect(this.dry); saw.start(t); saw.stop(t + dur + 0.05);
+      const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = f;
+      const gs = ctx.createGain(); this.env(gs, t, 0.008, dur, 0.26);
+      sub.connect(gs); gs.connect(this.dry); sub.start(t); sub.stop(t + dur + 0.05);
+    },
+    pad(t, freqs, dur) {
+      const ctx = this.ctx;
+      freqs.forEach((f) => {
+        [-7, 7].forEach((det) => {
+          const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 640;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.02, t + 0.28);
+          g.gain.setValueAtTime(0.02, t + Math.max(0.3, dur - 0.3));
+          g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.3);
+          o.connect(lp); lp.connect(g); g.connect(this.dry);
+          o.start(t); o.stop(t + dur + 0.4);
+        });
+      });
+    },
+    lead(t, f, dur, type, vol) {
+      const ctx = this.ctx;
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
+      const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = f * 1.005;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2800;
+      const g = ctx.createGain(); this.env(g, t, 0.012, dur, vol);
+      o.connect(lp); o2.connect(lp); lp.connect(g);
+      g.connect(this.dry); g.connect(this.delaySend);
+      o.start(t); o2.start(t); o.stop(t + dur + 0.1); o2.stop(t + dur + 0.1);
+    },
+    boom(t) {
+      const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(62, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.8);
+      this.env(g, t, 0.01, 0.85, 0.42);
+      o.connect(g); g.connect(this.dry); o.start(t); o.stop(t + 1.0);
+    },
+    riser(t) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+      bp.frequency.setValueAtTime(320, t); bp.frequency.exponentialRampToValueAtTime(4200, t + 1.4);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.1, t + 1.35); g.gain.linearRampToValueAtTime(0.0001, t + 1.5);
+      src.connect(bp); bp.connect(g); g.connect(this.dry); src.start(t); src.stop(t + 1.55);
+    },
+    schedule(step, t) {
+      const bar = Math.floor(step / 16), s = step % 16;
+      // 鼓组：四拍底鼓 + 切分，2/4 拍军鼓，8/16 分踩镲
+      if (s === 0 || s === 4 || s === 8 || s === 12 || (bar % 2 === 1 && s === 10)) this.kick(t);
+      if (s === 4 || s === 12) this.snare(t);
+      if (s % 2 === 0) this.hat(t, s % 4 === 2); else if (bar >= 2) this.hat(t, false);
+      // Phonk 牛铃记忆点
+      const CB = { 0: 76, 3: 79, 6: 76, 8: 72, 11: 74, 14: 71 };
+      if (CB[s] !== undefined) this.cowbell(t, mtof(CB[s]));
+      // 滚动 808 低音：A 小调 Am - F - C - G
+      const roots = [33, 29, 36, 31];
+      if ([0, 2, 3, 6, 8, 10, 11, 14].includes(s)) this.bass(t, mtof(roots[bar] + ((s === 6 || s === 14) ? 12 : 0)), 0.15);
+      // 和声铺底 + 循环起点重音 / 末尾上升
+      if (s === 0) {
+        const chords = [[57, 60, 64], [53, 57, 60], [60, 64, 67], [55, 59, 62]];
+        this.pad(t, chords[bar].map(mtof), 1.68);
+      }
+      if (bar === 0 && s === 0) this.boom(t);
+      if (bar === 3 && s === 8) this.riser(t);
+      // 主旋律：前两小节监控蓝王，后两小节音响金王，双王对飙
+      const BLUE = [
+        [[0, 69, 2], [2, 76, 2], [4, 74, 2], [6, 72, 2], [8, 76, 2], [10, 79, 2], [12, 76, 2], [14, 74, 2]],
+        [[0, 72, 2], [2, 76, 2], [4, 72, 2], [6, 69, 2], [8, 67, 2], [10, 69, 2], [12, 64, 4]]
+      ];
+      const GOLD = [
+        [[0, 81, 2], [2, 76, 2], [4, 79, 2], [6, 84, 2], [8, 83, 2], [10, 79, 2], [12, 76, 2], [14, 79, 2]],
+        [[0, 84, 2], [2, 81, 2], [4, 79, 2], [6, 76, 2], [8, 74, 2], [10, 76, 2], [12, 72, 4]]
+      ];
+      const riff = bar < 2 ? BLUE[bar] : GOLD[bar - 2];
+      const hit = riff.find((n) => n[0] === s);
+      if (hit) {
+        const stepDur = 60 / this.bpm / 4;
+        this.lead(t, mtof(hit[1]), hit[2] * stepDur * 0.9, bar < 2 ? 'sawtooth' : 'square', bar < 2 ? 0.075 : 0.062);
+      }
+    }
+  };
+
+  function updateMusicBtn() {
+    const b = $('#btn-music');
+    if (b) {
+      b.textContent = Music.enabled ? '🎵' : '🔕';
+      b.classList.toggle('music-off', !Music.enabled);
+      b.title = Music.enabled ? '背景音乐《双王》开/关' : '背景音乐已关';
+    }
+    const pill = $('#bgm-pill');
+    if (pill) pill.classList.toggle('playing', !!(Music.enabled && Music.playing));
+  }
+
+  function updateSoundBtn() {
+    const b = $('#btn-sound');
+    if (b) b.textContent = AudioFX.muted ? '🔇' : '🔊';
+  }
+
+  /* ==================== 网络 ==================== */
+  // 静态托管（如 GitHub Pages）版本：API 地址可由 /config.js 注入，或启动时从 api.json 动态读取（避免 CDN 缓存陈旧地址）
+  let API_BASE = (typeof window.SK_API_BASE === 'string' ? window.SK_API_BASE : '').replace(/\/+$/, '');
+  async function resolveApiBase() {
+    try {
+      const r = await fetch('api.json?_=' + Date.now(), { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && typeof j.base === 'string') API_BASE = j.base.replace(/\/+$/, '');
+      }
+    } catch (e) { /* 同源部署没有 api.json，忽略 */ }
+  }
+
+  const Net = {
+    async request(path, opts = {}) {
+      const { method = 'GET', body = null, timeout = 9000, auth = true, adminKey = null } = opts;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeout);
+      try {
+        const headers = {};
+        if (body) headers['Content-Type'] = 'application/json';
+        if (auth && S.token) headers.Authorization = `Bearer ${S.token}`;
+        if (adminKey) headers['X-Admin-Key'] = adminKey;
+        const res = await fetch(API_BASE + path, {
+          method,
+          headers,
+          body: body ? JSON.stringify(body) : undefined,
+          signal: ctrl.signal,
+          cache: 'no-store'
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) {
+          const staticPage = !API_BASE && /github\.io$/i.test(location.hostname);
+          data = { ok: false, code: 'BAD_RESPONSE', message: staticPage ? '在线版还没连接存档服务器（静态页没有后端），要等公网服务器部署后才能校验' : `服务器返回异常（HTTP ${res.status}）` };
+        }
+        if (data && data.code === 'BANNED') {
+          try { showBanScreen(data); } catch (e) { /* ignore */ }
+        } else if (data && data.code === 'KICKED') {
+          try { showKickScreen(data); } catch (e) { /* ignore */ }
+        }
+        return { status: res.status, ...data };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async health(timeout = 4500) {
+      try {
+        const r = await this.request('/api/health', { auth: false, timeout });
+        return r.ok === true;
+      } catch (e) {
+        return false;
+      }
+    },
+    register(name, pass) { return this.request('/api/register', { method: 'POST', body: { name, pass }, auth: false }); },
+    login(name, pass) { return this.request('/api/login', { method: 'POST', body: { name, pass }, auth: false }); },
+    getSave() { return this.request('/api/save'); },
+    save(save) { return this.request('/api/save', { method: 'POST', body: { save } }); },
+    leaderboard() { return this.request('/api/leaderboard'); },
+    sync(body) { return this.request('/api/sync', { method: 'POST', body, timeout: 5000 }); },
+    chatSend(text) { return this.request('/api/chat', { method: 'POST', body: { text } }); },
+    matchQueue(mode) { return this.request('/api/match/queue', { method: 'POST', body: { mode } }); },
+    matchCancel() { return this.request('/api/match/cancel', { method: 'POST', body: {} }); },
+    pvpHit(targetId, dmg, kind) { return this.request('/api/pvp/hit', { method: 'POST', body: { targetId, dmg, kind: kind || 'melee' }, timeout: 4000 }); },
+    adminCheck(key) { return this.request('/api/admin/check', { auth: false, adminKey: key }); },
+    adminPlayers(key) { return this.request('/api/admin/players', { auth: false, adminKey: key }); },
+    adminTraffic(key) { return this.request('/api/admin/traffic', { auth: false, adminKey: key }); },
+    adminBan(key, name, reason, days) { return this.request('/api/admin/ban', { method: 'POST', auth: false, adminKey: key, body: { name, reason, days } }); },
+    adminUnban(key, name) { return this.request('/api/admin/unban', { method: 'POST', auth: false, adminKey: key, body: { name } }); },
+    adminKick(key, name, reason) { return this.request('/api/admin/kick', { method: 'POST', auth: false, adminKey: key, body: { name, reason } }); }
+  };
+
+  /* ==================== 3D 共享几何 / 材质 ==================== */
+  const GEO = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    sphere: new THREE.SphereGeometry(0.5, 12, 10),
+    cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 12),
+    cylTaper: new THREE.CylinderGeometry(0.4, 0.5, 1, 14),
+    bowl: new THREE.CylinderGeometry(0.5, 0.32, 1, 16),
+    torus: new THREE.TorusGeometry(0.5, 0.06, 8, 28),
+    ringLens: new THREE.TorusGeometry(0.5, 0.09, 8, 24),
+    ring: new THREE.RingGeometry(0.94, 1, 48),
+    circle: new THREE.CircleGeometry(1, 28),
+    plane: new THREE.PlaneGeometry(1, 1),
+    cone: new THREE.ConeGeometry(0.5, 1, 10),
+    tube: new THREE.CylinderGeometry(0.5, 0.5, 1, 6)
+  };
+
+  const M = {
+    suit: new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.72, metalness: 0.18 }),
+    suitDark: new THREE.MeshStandardMaterial({ color: 0x171b22, roughness: 0.8, metalness: 0.2 }),
+    shirt: new THREE.MeshStandardMaterial({ color: 0xd9e3ec, roughness: 0.55 }),
+    tie: new THREE.MeshStandardMaterial({ color: 0x9c1b28, roughness: 0.5 }),
+    skin: new THREE.MeshStandardMaterial({ color: 0x99a2ac, roughness: 0.75 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: 0.25, metalness: 0.05 }),
+    ceramic2: new THREE.MeshStandardMaterial({ color: 0xc9d3dd, roughness: 0.35 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x59626f, roughness: 0.35, metalness: 0.75 }),
+    darkMetal: new THREE.MeshStandardMaterial({ color: 0x2b313b, roughness: 0.45, metalness: 0.65 }),
+    lens: new THREE.MeshStandardMaterial({ color: 0x08222e, emissive: 0x3fd8ff, emissiveIntensity: 1.5, roughness: 0.18 }),
+    lensRed: new THREE.MeshStandardMaterial({ color: 0x2a0508, emissive: 0xff2f45, emissiveIntensity: 1.5, roughness: 0.2 }),
+    redLight: new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff2a3c, emissiveIntensity: 2 }),
+    glowCyan: new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.9 }),
+    toiletSkin: new THREE.MeshStandardMaterial({ color: 0xd7a98c, roughness: 0.8 }),
+    hair: new THREE.MeshStandardMaterial({ color: 0x261c17, roughness: 0.9 }),
+    teeth: new THREE.MeshStandardMaterial({ color: 0xf7f3e8, roughness: 0.5 }),
+    mouth: new THREE.MeshStandardMaterial({ color: 0x3a1416, roughness: 0.8 }),
+    pupil: new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.4 }),
+    water: new THREE.MeshStandardMaterial({ color: 0x5fd0ff, emissive: 0x1c6f9e, emissiveIntensity: 0.8, transparent: true, opacity: 0.8, roughness: 0.1 }),
+    blob: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false }),
+    titanArmor: new THREE.MeshStandardMaterial({ color: 0x3c4756, roughness: 0.4, metalness: 0.78 }),
+    titanDark: new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.5, metalness: 0.8 }),
+    titanWhite: new THREE.MeshStandardMaterial({ color: 0xbfccd9, roughness: 0.32, metalness: 0.82 }),
+    titanGold: new THREE.MeshStandardMaterial({ color: 0xd9a94f, roughness: 0.34, metalness: 0.9 }),
+    coreCyan: new THREE.MeshStandardMaterial({ color: 0x0a3540, emissive: 0x4fe3ff, emissiveIntensity: 2.2, roughness: 0.2 }),
+    coreRed: new THREE.MeshStandardMaterial({ color: 0x3a080c, emissive: 0xff3b4f, emissiveIntensity: 1.5, roughness: 0.2 }),
+    coreViolet: new THREE.MeshStandardMaterial({ color: 0x1c0f3a, emissive: 0xa970ff, emissiveIntensity: 2.0, roughness: 0.2 }),
+    scorch: new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.96, metalness: 0.08 }),
+    cable: new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85, metalness: 0.2 }),
+    cableRed: new THREE.MeshStandardMaterial({ color: 0x8c1f27, roughness: 0.8, metalness: 0.2 }),
+    tape: new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.85, metalness: 0.05 }),
+    tvBody: new THREE.MeshStandardMaterial({ color: 0x262a33, roughness: 0.55, metalness: 0.4 }),
+    tvBezel: new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.65, metalness: 0.35 }),
+    tvKnob: new THREE.MeshStandardMaterial({ color: 0xc9d2db, roughness: 0.3, metalness: 0.85 })
+  };
+
+  function addBox(parent, w, h, d, x, y, z, mat) {
+    const m = new THREE.Mesh(GEO.box, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function addSphere(parent, w, h, d, x, y, z, mat) {
+    const m = new THREE.Mesh(GEO.sphere, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  }
+
+  function addCyl(parent, radius, height, x, y, z, mat, rotX = 0, taper = false) {
+    const m = new THREE.Mesh(taper ? GEO.cylTaper : GEO.cyl, mat);
+    m.scale.set(radius * 2, height, radius * 2);
+    m.position.set(x, y, z);
+    m.rotation.x = rotX;
+    parent.add(m);
+    return m;
+  }
+
+  /* ==================== 监控人 3D 模型 ==================== */
+  function createCameraman(stage = 0, opts = {}) {
+    const g = new THREE.Group();
+    const refs = {};
+    const s = CAMERAMAN_STAGES[stage] ? CAMERAMAN_STAGES[stage].scale : 0.72;
+    const lensMat = opts.hostile || stage >= 2 ? M.lensRed : M.lens;
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 0.92, 0);
+      addBox(leg, 0.15, 0.42, 0.17, 0, -0.21, 0, M.suit);
+      addBox(leg, 0.125, 0.4, 0.15, 0, -0.61, 0.01, M.suitDark);
+      addBox(leg, 0.16, 0.1, 0.3, 0, -0.84, 0.07, M.suitDark);
+      if (stage >= 2) addBox(leg, 0.165, 0.14, 0.17, 0, -0.31, 0.02, M.darkMetal);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.105, 'legL');
+    buildLeg(0.105, 'legR');
+
+    addBox(g, 0.34, 0.2, 0.24, 0, 0.98, 0, M.suit);
+    addBox(g, 0.37, 0.06, 0.26, 0, 1.08, 0, M.suitDark);
+    addBox(g, 0.06, 0.05, 0.02, 0, 1.08, 0.135, M.metal);
+
+    addBox(g, 0.42, 0.48, 0.25, 0, 1.33, 0, M.suit);
+    addBox(g, 0.19, 0.4, 0.02, 0, 1.33, 0.128, M.shirt);
+    const lapelL = addBox(g, 0.1, 0.28, 0.02, -0.115, 1.39, 0.14, M.suitDark);
+    lapelL.rotation.z = 0.16;
+    const lapelR = addBox(g, 0.1, 0.28, 0.02, 0.115, 1.39, 0.14, M.suitDark);
+    lapelR.rotation.z = -0.16;
+    addBox(g, 0.07, 0.05, 0.025, 0, 1.51, 0.145, M.tie);
+    addBox(g, 0.075, 0.28, 0.02, 0, 1.35, 0.145, M.tie);
+    const collarL = addBox(g, 0.09, 0.16, 0.02, -0.06, 1.52, 0.135, M.shirt);
+    collarL.rotation.z = 0.45;
+    const collarR = addBox(g, 0.09, 0.16, 0.02, 0.06, 1.52, 0.135, M.shirt);
+    collarR.rotation.z = -0.45;
+
+    function buildArm(x, key) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 1.49, 0);
+      addBox(arm, 0.115, 0.33, 0.13, 0, -0.16, 0, M.suit);
+      addBox(arm, 0.1, 0.3, 0.11, 0, -0.46, 0.01, M.suitDark);
+      addBox(arm, 0.088, 0.13, 0.1, 0, -0.655, 0.01, M.skin);
+      if (stage >= 2) addBox(arm, 0.135, 0.16, 0.14, 0, -0.52, 0.01, M.darkMetal);
+      g.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.29, 'armL');
+    buildArm(0.29, 'armR');
+
+    if (stage >= 1) {
+      const padL = addBox(g, 0.2, 0.09, 0.24, -0.3, 1.55, 0, M.darkMetal);
+      padL.rotation.z = -0.18;
+      const padR = addBox(g, 0.2, 0.09, 0.24, 0.3, 1.55, 0, M.darkMetal);
+      padR.rotation.z = 0.18;
+    }
+
+    if (stage >= 1) {
+      addBox(g, 0.3, 0.34, 0.16, 0, 1.34, -0.22, M.darkMetal);
+      addCyl(g, 0.012, 0.42, 0.11, 1.66, -0.24, M.metal);
+      addBox(g, 0.03, 0.03, 0.03, 0.11, 1.88, -0.24, M.redLight);
+    }
+
+    if (stage >= 2) {
+      addBox(g, 0.5, 0.32, 0.3, 0, 1.36, -0.005, M.darkMetal);
+      addBox(g, 0.3, 0.035, 0.02, 0, 1.45, 0.155, M.glowCyan);
+      addBox(g, 0.36, 0.06, 0.26, 0, 1.2, 0.01, M.metal);
+    }
+
+    addCyl(g, 0.062, 0.1, 0, 1.585, 0, M.skin);
+
+    const head = new THREE.Group();
+    head.position.set(0, 1.66, 0);
+    if (stage >= 2) head.scale.setScalar(1.12);
+    g.add(head);
+    refs.head = head;
+
+    addBox(head, 0.32, 0.26, 0.4, 0, 0.1, 0.02, M.darkMetal);
+    addBox(head, 0.34, 0.05, 0.42, 0, 0.245, 0.02, M.metal);
+    addCyl(head, 0.115, 0.16, 0, 0.09, 0.26, M.metal, Math.PI / 2);
+    addCyl(head, 0.088, 0.02, 0, 0.09, 0.35, lensMat, Math.PI / 2);
+    const lensRing = new THREE.Mesh(GEO.ringLens, M.metal);
+    lensRing.position.set(0, 0.09, 0.352);
+    lensRing.scale.set(0.23, 0.23, 0.23);
+    head.add(lensRing);
+    addBox(head, 0.05, 0.03, 0.02, -0.1, 0.19, 0.225, M.suitDark);
+    addBox(head, 0.05, 0.03, 0.02, 0.1, 0.19, 0.225, M.suitDark);
+    addBox(head, 0.035, 0.02, 0.02, -0.115, 0.245, 0.2, M.redLight);
+    addBox(head, 0.03, 0.12, 0.12, -0.17, 0.09, 0.02, M.metal);
+    addBox(head, 0.03, 0.12, 0.12, 0.17, 0.09, 0.02, M.metal);
+
+    if (stage >= 2) {
+      addCyl(head, 0.012, 0.3, 0.12, 0.38, -0.05, M.metal);
+      addBox(head, 0.03, 0.03, 0.03, 0.12, 0.54, -0.05, M.redLight);
+    }
+
+    g.scale.setScalar(s);
+    g.userData.refs = refs;
+    return g;
+  }
+
+  /* ==================== 音响人 3D 模型（小型 / 中型 / 大型） ==================== */
+  function addSpeakerUnit(parent, radius, depth, x, y, z, matBody, matRing, glow) {
+    // 朝 +z 的圆形喇叭：外圈 + 纸盆 + 防尘帽
+    const body = addCyl(parent, radius, depth, x, y, z, matBody, Math.PI / 2);
+    const ring = new THREE.Mesh(GEO.ringLens, matRing);
+    ring.position.set(x, y, z + depth / 2 + 0.004);
+    ring.scale.set(radius * 2.02, radius * 2.02, radius * 2.02 * 0.5);
+    parent.add(ring);
+    addCyl(parent, radius * 0.62, 0.02, x, y, z + depth / 2 + 0.006, matBody, Math.PI / 2);
+    if (glow) addSphere(parent, radius * 0.34, radius * 0.34, radius * 0.14, x, y, z + depth / 2 + 0.018, glow);
+    return body;
+  }
+
+  function createSpeakerman(stage = 0) {
+    const g = new THREE.Group();
+    const refs = { cones: [] };
+    const accent = stage >= 2 ? M.redLight : M.glowCyan;
+    const spkMat = new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.5, metalness: 0.55 });
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: 0.7, metalness: 0.3 });
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 0.92, 0);
+      addBox(leg, 0.155, 0.42, 0.175, 0, -0.21, 0, M.suit);
+      addBox(leg, 0.13, 0.4, 0.15, 0, -0.61, 0.01, M.suitDark);
+      addBox(leg, 0.165, 0.1, 0.31, 0, -0.84, 0.07, M.suitDark);
+      if (stage >= 1) addBox(leg, 0.17, 0.13, 0.18, 0, -0.31, 0.02, M.darkMetal);
+      if (stage >= 2) addBox(leg, 0.175, 0.06, 0.19, 0, -0.5, 0.02, M.redLight);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.105, 'legL');
+    buildLeg(0.105, 'legR');
+
+    addBox(g, 0.34, 0.2, 0.24, 0, 0.98, 0, M.suit);
+    addBox(g, 0.37, 0.06, 0.26, 0, 1.08, 0, M.suitDark);
+    addBox(g, 0.06, 0.05, 0.02, 0, 1.08, 0.135, M.metal);
+
+    addBox(g, 0.42, 0.48, 0.25, 0, 1.33, 0, M.suit);
+    addBox(g, 0.19, 0.4, 0.02, 0, 1.33, 0.128, M.shirt);
+    const lapelL = addBox(g, 0.1, 0.28, 0.02, -0.115, 1.39, 0.14, M.suitDark);
+    lapelL.rotation.z = 0.16;
+    const lapelR = addBox(g, 0.1, 0.28, 0.02, 0.115, 1.39, 0.14, M.suitDark);
+    lapelR.rotation.z = -0.16;
+    addBox(g, 0.07, 0.05, 0.025, 0, 1.51, 0.145, M.tie);
+    addBox(g, 0.075, 0.28, 0.02, 0, 1.35, 0.145, M.tie);
+
+    function buildArm(x, key) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 1.49, 0);
+      addBox(arm, 0.115, 0.33, 0.13, 0, -0.16, 0, M.suit);
+      addBox(arm, 0.1, 0.3, 0.11, 0, -0.46, 0.01, M.suitDark);
+      addBox(arm, 0.088, 0.13, 0.1, 0, -0.655, 0.01, M.skin);
+      if (stage >= 2) addBox(arm, 0.14, 0.17, 0.145, 0, -0.52, 0.01, M.darkMetal);
+      g.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.29, 'armL');
+    buildArm(0.29, 'armR');
+
+    // 肩部扬声器（中型起）
+    if (stage >= 1) {
+      const sL = new THREE.Group();
+      sL.position.set(-0.31, 1.62, 0.02);
+      sL.rotation.y = -0.25;
+      addBox(sL, 0.2, 0.2, 0.22, 0, 0, 0, spkMat);
+      addSpeakerUnit(sL, 0.085, 0.06, 0, 0, 0.12, coneMat, M.metal, stage >= 2 ? accent : null);
+      g.add(sL);
+      const sR = sL.clone();
+      sR.position.x = 0.31;
+      sR.rotation.y = 0.25;
+      g.add(sR);
+      refs.cones.push(sL, sR);
+    }
+    if (stage >= 2) {
+      // 重装胸甲 + 功放背包
+      addBox(g, 0.5, 0.34, 0.3, 0, 1.36, -0.005, M.darkMetal);
+      addBox(g, 0.3, 0.035, 0.02, 0, 1.45, 0.155, M.redLight);
+      addBox(g, 0.42, 0.4, 0.2, 0, 1.36, -0.24, spkMat);
+      addSpeakerUnit(g, 0.1, 0.05, -0.1, 1.44, -0.35, coneMat, M.metal, accent).rotation.y = Math.PI;
+      addSpeakerUnit(g, 0.1, 0.05, 0.1, 1.44, -0.35, coneMat, M.metal, accent).rotation.y = Math.PI;
+      addCyl(g, 0.012, 0.42, 0.17, 1.72, -0.25, M.metal);
+      addBox(g, 0.035, 0.035, 0.035, 0.17, 1.94, -0.25, M.redLight);
+    }
+
+    addCyl(g, 0.062, 0.1, 0, 1.585, 0, M.skin);
+
+    // 音响头
+    const head = new THREE.Group();
+    head.position.set(0, 1.68, 0);
+    if (stage >= 2) head.scale.setScalar(1.1);
+    g.add(head);
+    refs.head = head;
+    addBox(head, 0.44, 0.36, 0.3, 0, 0.12, 0.0, spkMat);
+    addBox(head, 0.47, 0.045, 0.33, 0, 0.31, 0.0, M.metal);
+    addBox(head, 0.47, 0.045, 0.33, 0, -0.07, 0.0, M.darkMetal);
+    // 主低音单元 + 双高音
+    addSpeakerUnit(head, 0.118, 0.05, 0, 0.07, 0.165, coneMat, M.metal, accent);
+    addSpeakerUnit(head, 0.05, 0.04, -0.14, 0.24, 0.15, coneMat, M.metal, null);
+    addSpeakerUnit(head, 0.05, 0.04, 0.14, 0.24, 0.15, coneMat, M.metal, null);
+    // 两侧木质/金属小把手
+    addBox(head, 0.03, 0.14, 0.12, -0.235, 0.12, 0.0, M.darkMetal);
+    addBox(head, 0.03, 0.14, 0.12, 0.235, 0.12, 0.0, M.darkMetal);
+    // 顶部提手 / 天线
+    addBox(head, 0.2, 0.03, 0.04, 0, 0.35, 0.0, M.metal);
+    if (stage >= 1) {
+      addCyl(head, 0.011, 0.26, -0.12, 0.46, -0.04, M.metal);
+      addBox(head, 0.03, 0.03, 0.03, -0.12, 0.6, -0.04, M.redLight);
+    }
+    if (stage >= 2) {
+      addCyl(head, 0.011, 0.3, 0.12, 0.48, -0.04, M.metal);
+      addBox(head, 0.03, 0.03, 0.03, 0.12, 0.64, -0.04, M.redLight);
+    }
+    // 音浪环（肉眼可见的声波圈）
+    const wave = new THREE.Mesh(GEO.ringLens, new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.0 }));
+    wave.position.set(0, 0.07, 0.24);
+    wave.scale.set(0.34, 0.34, 0.12);
+    head.add(wave);
+    refs.wave = wave;
+
+    g.scale.setScalar((stage === 0 ? 0.74 : stage === 1 ? 0.98 : 1.32));
+    g.userData.refs = refs;
+    g.userData.kind = 'speakerman';
+    return g;
+  }
+
+  /* ==================== 蜘蛛监控人 3D 模型（四条机械蛛腿 + 巨型蓝色主镜头） ==================== */
+  function createSpiderCameraman() {
+    const g = new THREE.Group();
+    const refs = { spiderLegs: [] };
+    const armor = new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 0.42, metalness: 0.75 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: 0x141921, roughness: 0.5, metalness: 0.8 });
+    const edge = new THREE.MeshStandardMaterial({ color: 0x445066, roughness: 0.35, metalness: 0.85 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0a2c3d, emissive: 0x35c9ff, emissiveIntensity: 2.4, roughness: 0.15 });
+    refs.eyeMat = eyeMat;
+
+    // 中枢躯干（悬空蜘蛛身体）
+    const body = new THREE.Group();
+    body.position.y = 1.28;
+    g.add(body);
+    refs.body = body;
+
+    // 躯干核心
+    addBox(body, 0.52, 0.34, 0.56, 0, 0.0, -0.08, armor);
+    addBox(body, 0.6, 0.08, 0.62, 0, 0.19, -0.08, armorDark);
+    addBox(body, 0.44, 0.2, 0.24, 0, -0.02, -0.44, armorDark);
+    addBox(body, 0.16, 0.05, 0.02, -0.2, 0.08, 0.205, M.glowCyan);
+    addBox(body, 0.16, 0.05, 0.02, 0.2, 0.08, 0.205, M.glowCyan);
+
+    // 巨型相机头（正面大镜头）
+    const head = new THREE.Group();
+    head.position.set(0, 0.12, 0.3);
+    body.add(head);
+    refs.head = head;
+    addBox(head, 0.76, 0.56, 0.36, 0, 0.0, 0, armor);
+    addBox(head, 0.82, 0.06, 0.4, 0, 0.3, 0, armorDark);
+    addBox(head, 0.82, 0.06, 0.4, 0, -0.3, 0, armorDark);
+    addBox(head, 0.1, 0.44, 0.36, -0.42, 0.0, 0, armorDark);
+    addBox(head, 0.1, 0.44, 0.36, 0.42, 0.0, 0, armorDark);
+    // 镜头筒 + 发光主镜 + 金属环
+    addCyl(head, 0.24, 0.12, 0, 0.0, 0.2, armorDark, Math.PI / 2);
+    const lensGlow = addCyl(head, 0.175, 0.03, 0, 0.0, 0.275, eyeMat, Math.PI / 2);
+    refs.eyeMesh = lensGlow;
+    addCyl(head, 0.115, 0.02, 0, 0.0, 0.292, new THREE.MeshStandardMaterial({ color: 0x9ff4ff, emissive: 0x9ff4ff, emissiveIntensity: 2.6, roughness: 0.1 }), Math.PI / 2);
+    const ringA = new THREE.Mesh(GEO.ringLens, edge);
+    ringA.position.set(0, 0, 0.262);
+    ringA.scale.set(0.52, 0.52, 0.2);
+    head.add(ringA);
+    // 四角蓝色小灯
+    [[-0.34, 0.22], [0.34, 0.22], [-0.34, -0.22], [0.34, -0.22]].forEach(([lx, ly]) => {
+      addSphere(head, 0.07, 0.07, 0.05, lx, ly, 0.19, M.glowCyan);
+    });
+    // 顶部信号炮 / 天线
+    const top = new THREE.Group();
+    top.position.set(0.1, 0.36, -0.06);
+    top.rotation.x = -0.35;
+    top.rotation.z = -0.15;
+    addCyl(top, 0.055, 0.44, 0, 0.2, 0, armorDark, Math.PI / 2);
+    addCyl(top, 0.04, 0.08, 0, 0.42, 0, edge, Math.PI / 2);
+    addBox(top, 0.1, 0.07, 0.16, 0, 0.06, 0.06, armor);
+    head.add(top);
+    refs.topCannon = top;
+    // 下颌尖刺
+    addCone(body, 0.09, 0.46, 0, -0.36, 0.2, armorDark, Math.PI);
+    addBox(body, 0.3, 0.12, 0.2, 0, -0.25, -0.1, armorDark);
+
+    // 四条机械蛛腿：每条腿 = 根部(旋转y) → 大腿(上扬) → 膝节 → 小腿(下扎到地面) → 尖足
+    const legDefs = [
+      { sx: -1, sz: 0.2, ang: Math.PI / 2 + 0.62, kneeUp: 0.62, len1: 0.95, len2: 1.45 },
+      { sx: 1, sz: 0.2, ang: Math.PI / 2 - 0.62, kneeUp: 0.62, len1: 0.95, len2: 1.45 },
+      { sx: -1, sz: -0.32, ang: Math.PI / 2 + 1.28, kneeUp: 0.5, len1: 1.0, len2: 1.5 },
+      { sx: 1, sz: -0.32, ang: Math.PI / 2 - 1.28, kneeUp: 0.5, len1: 1.0, len2: 1.5 }
+    ];
+    legDefs.forEach((d, i) => {
+      const root = new THREE.Group();
+      root.position.set(d.sx * 0.3, 1.3, d.sz - 0.05);
+      root.rotation.y = d.ang;
+      g.add(root);
+
+      // 髋关节球
+      addSphere(root, 0.2, 0.2, 0.2, 0, 0, 0, armorDark);
+      // 大腿：从髋部沿 +x 斜向上
+      const thigh = new THREE.Group();
+      thigh.rotation.z = d.kneeUp;
+      root.add(thigh);
+      addBox(thigh, d.len1, 0.15, 0.17, d.len1 / 2, 0, 0, armor);
+      addBox(thigh, d.len1 * 0.45, 0.19, 0.2, d.len1 * 0.3, 0.02, 0, armorDark);
+      addBox(thigh, 0.1, 0.07, 0.18, d.len1 * 0.72, 0.07, 0, M.glowCyan);
+      // 膝关节
+      addSphere(thigh, 0.21, 0.21, 0.21, d.len1, 0, 0, armorDark);
+      // 小腿：从膝部朝下外扎地
+      const shin = new THREE.Group();
+      shin.position.set(d.len1, 0, 0);
+      shin.rotation.z = -d.kneeUp - 1.18;
+      thigh.add(shin);
+      addBox(shin, d.len2, 0.12, 0.14, d.len2 / 2, 0, 0, armor);
+      addBox(shin, d.len2 * 0.5, 0.16, 0.17, d.len2 * 0.42, 0, 0, armorDark);
+      addBox(shin, 0.08, 0.05, 0.15, d.len2 * 0.68, 0.06, 0, M.glowCyan);
+      // 尖足
+      const foot = addCone(shin, 0.075, 0.3, d.len2 + 0.12, 0, 0, armorDark, 0, -Math.PI / 2);
+      refs.spiderLegs.push({ root, thigh, shin, baseAng: d.ang, kneeUp: d.kneeUp, phase: i * Math.PI * 0.5, foot });
+    });
+
+    g.scale.setScalar(1.52);
+    g.userData.refs = refs;
+    g.userData.kind = 'spiderCameraman';
+    return g;
+  }
+
+  /* ==================== 马桶人 3D 模型 ==================== */
+  function createToilet() {
+    const g = new THREE.Group();
+    const refs = {};
+
+    addCyl(g, 0.22, 0.34, 0, 0.17, 0, M.ceramic, 0, true);
+    const bowl = new THREE.Mesh(GEO.bowl, M.ceramic);
+    bowl.scale.set(0.68, 0.42, 0.68);
+    bowl.position.set(0, 0.52, 0);
+    g.add(bowl);
+
+    const rim = new THREE.Mesh(GEO.torus, M.ceramic2);
+    rim.rotation.x = -Math.PI / 2;
+    rim.scale.set(0.68, 0.68, 0.68);
+    rim.position.set(0, 0.735, 0);
+    g.add(rim);
+
+    const water = new THREE.Mesh(GEO.circle, M.water);
+    water.rotation.x = -Math.PI / 2;
+    water.scale.set(0.26, 0.26, 1);
+    water.position.set(0, 0.73, 0);
+    g.add(water);
+
+    addBox(g, 0.48, 0.4, 0.2, 0, 0.93, -0.28, M.ceramic);
+    addBox(g, 0.52, 0.05, 0.24, 0, 1.15, -0.28, M.ceramic2);
+    addCyl(g, 0.03, 0.04, 0.15, 1.18, -0.28, M.metal);
+
+    addCyl(g, 0.075, 0.34, 0, 0.88, 0, M.toiletSkin);
+
+    const head = new THREE.Group();
+    head.position.set(0, 1.12, 0.02);
+    g.add(head);
+    refs.head = head;
+
+    addSphere(head, 0.36, 0.44, 0.38, 0, 0.16, 0.02, M.toiletSkin);
+    addSphere(head, 0.07, 0.1, 0.06, -0.19, 0.14, 0, M.toiletSkin);
+    addSphere(head, 0.07, 0.1, 0.06, 0.19, 0.14, 0, M.toiletSkin);
+
+    addSphere(head, 0.105, 0.115, 0.06, -0.075, 0.21, 0.185, M.teeth);
+    addSphere(head, 0.105, 0.115, 0.06, 0.075, 0.21, 0.185, M.teeth);
+    addSphere(head, 0.045, 0.05, 0.03, -0.075, 0.205, 0.235, M.pupil);
+    addSphere(head, 0.045, 0.05, 0.03, 0.075, 0.205, 0.235, M.pupil);
+
+    const browL = addBox(head, 0.1, 0.022, 0.02, -0.08, 0.275, 0.2, M.hair);
+    browL.rotation.z = -0.18;
+    const browR = addBox(head, 0.1, 0.022, 0.02, 0.08, 0.275, 0.2, M.hair);
+    browR.rotation.z = 0.18;
+    addBox(head, 0.06, 0.09, 0.06, 0, 0.13, 0.215, M.toiletSkin);
+
+    const mouth = new THREE.Group();
+    mouth.position.set(0, 0.02, 0.205);
+    head.add(mouth);
+    refs.mouth = mouth;
+    addBox(mouth, 0.2, 0.1, 0.03, 0, 0, 0, M.mouth);
+    addBox(mouth, 0.17, 0.032, 0.015, 0, 0.035, 0.012, M.teeth);
+    addBox(mouth, 0.14, 0.024, 0.012, 0, -0.032, 0.012, M.teeth);
+
+    addSphere(head, 0.37, 0.2, 0.4, 0, 0.36, -0.02, M.hair);
+
+    g.scale.setScalar(0.84);
+    g.userData.refs = refs;
+    return g;
+  }
+
+  /* ---------- 中型马桶人：重装装甲版（击杀 +100 能量） ---------- */
+  function createToiletMedium() {
+    const g = createToilet();
+    const refs = g.userData.refs || {};
+    // 底座与裙甲
+    addBox(g, 0.7, 0.1, 0.36, 0, 0.2, 0.0, M.titanDark);
+    addBox(g, 0.66, 0.3, 0.07, 0, 0.46, 0.275, M.titanArmor);
+    addBox(g, 0.4, 0.06, 0.03, 0, 0.56, 0.315, M.coreRed);
+    addBox(g, 0.14, 0.18, 0.05, -0.24, 0.45, 0.29, M.titanWhite);
+    addBox(g, 0.14, 0.18, 0.05, 0.24, 0.45, 0.29, M.titanWhite);
+    // 水箱重甲 + 侧挂装甲板
+    addBox(g, 0.62, 0.14, 0.28, 0, 1.18, -0.28, M.titanArmor);
+    addBox(g, 0.09, 0.34, 0.34, -0.285, 0.95, -0.24, M.titanWhite);
+    addBox(g, 0.09, 0.34, 0.34, 0.285, 0.95, -0.24, M.titanWhite);
+    addBox(g, 0.68, 0.05, 0.36, 0, 1.33, -0.26, M.titanDark);
+    // 双排气管（带红色喷口）
+    [-0.32, 0.32].forEach((x) => {
+      const pipe = addCyl(g, 0.055, 0.44, x, 1.5, -0.36, M.darkMetal);
+      pipe.rotation.x = 0.12;
+      addCyl(g, 0.075, 0.07, x, 1.74, -0.385, M.redLight, 0.12);
+    });
+    // 重装头盔 + 红色护目扫描条
+    addSphere(g, 0.5, 0.26, 0.56, 0, 1.56, 0.0, M.titanDark);
+    addBox(g, 0.42, 0.06, 0.4, 0, 1.62, 0.02, M.titanArmor);
+    addBox(g, 0.34, 0.035, 0.04, 0, 1.34, 0.245, M.redLight);
+    addBox(g, 0.5, 0.04, 0.04, 0, 1.49, 0.25, M.titanGold);
+    // 坦克顶部警示灯
+    addBox(g, 0.1, 0.1, 0.1, 0, 1.3, -0.42, M.redLight);
+    // 肩侧尖刺
+    [-0.48, 0.48].forEach((x) => {
+      const sp = addCone(g, 0.09, 0.34, x, 1.02, -0.12, M.titanWhite, 0, x < 0 ? 0.7 : -0.7);
+      sp.rotation.x = -0.2;
+    });
+    g.userData.refs = refs;
+    g.userData.kind = 'toiletMedium';
+    g.scale.setScalar(1.34);
+    return g;
+  }
+
+  /* ==================== 泰坦级 3D 模型（同人设定） ==================== */
+  function addCone(parent, radius, height, x, y, z, mat, rotX = 0, rotZ = 0) {
+    const m = new THREE.Mesh(GEO.cone, mat);
+    m.scale.set(radius * 2, height, radius * 2);
+    m.position.set(x, y, z);
+    m.rotation.x = rotX;
+    m.rotation.z = rotZ;
+    parent.add(m);
+    return m;
+  }
+
+  function addWire(parent, x1, y1, z1, x2, y2, z2, mat, thick = 0.022) {
+    const a = new THREE.Vector3(x1, y1, z1);
+    const b = new THREE.Vector3(x2, y2, z2);
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(GEO.box, mat);
+    m.scale.set(thick, len, thick);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.lookAt(b);
+    m.rotateX(Math.PI / 2);
+    parent.add(m);
+    return m;
+  }
+
+  /** 泰坦监控人 3.0 初代 */
+  function createTitanMonitor() {
+    const g = new THREE.Group();
+    const refs = { thrusters: [] };
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 1.34, 0);
+      addBox(leg, 0.3, 0.58, 0.34, 0, -0.3, 0, M.titanArmor);
+      addBox(leg, 0.34, 0.2, 0.38, 0, -0.6, 0.03, M.titanWhite);
+      addBox(leg, 0.25, 0.54, 0.29, 0, -0.9, 0, M.titanDark);
+      addBox(leg, 0.04, 0.34, 0.02, 0, -0.9, 0.15, M.coreCyan);
+      addBox(leg, 0.34, 0.16, 0.52, 0, -1.24, 0.09, M.titanDark);
+      addBox(leg, 0.36, 0.05, 0.54, 0, -1.31, 0.09, M.titanGold);
+      addBox(leg, 0.08, 0.32, 0.4, x < 0 ? -0.17 : 0.17, -0.32, 0, M.titanWhite);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.24, 'legL');
+    buildLeg(0.24, 'legR');
+
+    addBox(g, 0.66, 0.24, 0.42, 0, 1.38, 0, M.titanDark);
+    addBox(g, 0.22, 0.32, 0.06, -0.3, 1.28, 0.2, M.titanWhite).rotation.z = 0.2;
+    addBox(g, 0.22, 0.32, 0.06, 0.3, 1.28, 0.2, M.titanWhite).rotation.z = -0.2;
+    addBox(g, 0.7, 0.07, 0.46, 0, 1.52, 0, M.titanGold);
+
+    // 躯干
+    const torso = new THREE.Group();
+    torso.position.set(0, 1.56, 0);
+    g.add(torso);
+    refs.torso = torso;
+    addBox(torso, 0.6, 0.3, 0.42, 0, 0.14, 0, M.titanDark);
+    addBox(torso, 0.92, 0.68, 0.56, 0, 0.6, 0, M.titanArmor);
+    addBox(torso, 0.34, 0.5, 0.06, -0.27, 0.64, 0.29, M.titanWhite).rotation.y = 0.12;
+    addBox(torso, 0.34, 0.5, 0.06, 0.27, 0.64, 0.29, M.titanWhite).rotation.y = -0.12;
+    addBox(torso, 0.94, 0.08, 0.58, 0, 0.9, 0, M.titanGold);
+    addBox(torso, 0.6, 0.08, 0.58, 0, 0.3, 0, M.titanDark);
+    // 反应核心
+    const core = new THREE.Mesh(GEO.sphere, M.coreCyan);
+    core.scale.set(0.26, 0.26, 0.26);
+    core.position.set(0, 0.6, 0.31);
+    torso.add(core);
+    const coreRing = new THREE.Mesh(GEO.ringLens, M.titanGold);
+    coreRing.scale.set(0.52, 0.52, 0.52);
+    coreRing.position.set(0, 0.6, 0.31);
+    torso.add(coreRing);
+    refs.core = core;
+
+    // 背包 + 推进器
+    addBox(torso, 0.62, 0.56, 0.26, 0, 0.62, -0.4, M.titanDark);
+    addBox(torso, 0.4, 0.2, 0.1, 0, 0.78, -0.55, M.titanWhite);
+    [-0.22, 0.22].forEach((tx, i) => {
+      const th = addCyl(torso, 0.1, 0.34, tx, 0.3, -0.5, M.titanArmor);
+      th.rotation.x = 0.2;
+      const jet = new THREE.Mesh(GEO.cone, new THREE.MeshBasicMaterial({ color: 0x69eaff, transparent: true, opacity: 0.75 }));
+      jet.scale.set(0.22, 0.5, 0.22);
+      jet.position.set(tx, -0.06, -0.54);
+      jet.rotation.x = Math.PI + 0.2;
+      torso.add(jet);
+      refs.thrusters.push(jet);
+    });
+
+    // 头
+    addCyl(torso, 0.11, 0.12, 0, 0.98, 0, M.titanDark);
+    const head = new THREE.Group();
+    head.position.set(0, 1.08, 0.02);
+    torso.add(head);
+    refs.head = head;
+    addBox(head, 0.56, 0.42, 0.7, 0, 0.02, 0.02, M.titanArmor);
+    addBox(head, 0.6, 0.07, 0.74, 0, 0.24, 0.02, M.titanWhite);
+    addBox(head, 0.58, 0.08, 0.72, 0, -0.2, 0.02, M.titanDark);
+    addCyl(head, 0.18, 0.24, 0, 0.02, 0.42, M.titanDark, Math.PI / 2);
+    addCyl(head, 0.145, 0.03, 0, 0.02, 0.55, M.lens, Math.PI / 2);
+    const hr = new THREE.Mesh(GEO.ringLens, M.titanGold);
+    hr.scale.set(0.36, 0.36, 0.36);
+    hr.position.set(0, 0.02, 0.545);
+    head.add(hr);
+    addCyl(head, 0.06, 0.12, 0.24, 0.12, 0.36, M.titanDark, Math.PI / 2);
+    addCyl(head, 0.042, 0.03, 0.24, 0.12, 0.43, M.lens, Math.PI / 2);
+    addCyl(head, 0.06, 0.12, -0.24, 0.12, 0.36, M.titanDark, Math.PI / 2);
+    addCyl(head, 0.042, 0.03, -0.24, 0.12, 0.43, M.coreRed, Math.PI / 2);
+    addBox(head, 0.22, 0.05, 0.04, 0, -0.12, 0.37, M.coreCyan);
+    addBox(head, 0.1, 0.05, 0.05, -0.34, 0.16, 0.1, M.coreRed);
+    addCyl(head, 0.014, 0.34, -0.2, 0.44, -0.2, M.titanGold);
+    addCyl(head, 0.014, 0.26, 0.2, 0.4, -0.2, M.titanGold);
+    addBox(head, 0.14, 0.14, 0.14, -0.2, 0.62, -0.2, M.coreRed);
+    addBox(head, 0.12, 0.12, 0.12, 0.2, 0.54, -0.2, M.coreCyan);
+
+    // 手臂 + 肩甲
+    function buildArm(x, key, cannon) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 0.84, 0);
+      addBox(arm, 0.26, 0.46, 0.28, 0, -0.24, 0, M.titanArmor);
+      addBox(arm, 0.3, 0.16, 0.32, 0, -0.5, 0, M.titanWhite);
+      addBox(arm, 0.3, 0.46, 0.32, 0, -0.78, 0, M.titanDark);
+      addBox(arm, 0.06, 0.34, 0.03, 0, -0.78, 0.17, M.coreCyan);
+      addBox(arm, 0.24, 0.2, 0.26, 0, -1.1, 0.01, M.titanWhite);
+      if (cannon) {
+        const can = addCyl(arm, 0.1, 0.5, 0, -0.78, 0.34, M.titanDark, Math.PI / 2);
+        addCyl(arm, 0.07, 0.06, 0, -0.78, 0.6, M.coreCyan, Math.PI / 2);
+        addBox(arm, 0.16, 0.12, 0.2, 0, -0.6, 0.2, M.titanGold);
+        refs.cannon = can;
+      }
+      // 肩甲
+      const pad = new THREE.Group();
+      pad.position.set(x < 0 ? -0.1 : 0.1, 0.16, 0);
+      addBox(pad, 0.44, 0.22, 0.54, 0, 0.02, 0, M.titanWhite);
+      addBox(pad, 0.48, 0.2, 0.58, 0, -0.14, 0, M.titanArmor);
+      addBox(pad, 0.4, 0.06, 0.5, 0, 0.15, 0, M.titanGold);
+      addBox(pad, 0.05, 0.14, 0.3, x < 0 ? -0.2 : 0.2, 0.06, 0, M.coreCyan);
+      addCone(pad, 0.06, 0.24, x < 0 ? -0.16 : 0.16, 0.24, -0.12, M.titanGold);
+      addCone(pad, 0.05, 0.2, x < 0 ? -0.1 : 0.1, 0.24, 0.14, M.titanGold);
+      arm.add(pad);
+      g.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.66, 'armL', false);
+    buildArm(0.66, 'armR', true);
+
+    g.scale.setScalar(1.82);
+    g.userData.refs = refs;
+    g.userData.kind = 'titanMonitor';
+    return g;
+  }
+
+  /** 泰坦电视 2.5 */
+  function createTitanTV() {
+    const g = new THREE.Group();
+    const refs = { thrusters: [] };
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 1.34, 0);
+      addBox(leg, 0.29, 0.58, 0.33, 0, -0.3, 0, M.tvBody);
+      addBox(leg, 0.33, 0.18, 0.37, 0, -0.6, 0.03, M.titanWhite);
+      addBox(leg, 0.24, 0.54, 0.28, 0, -0.9, 0, M.titanDark);
+      addBox(leg, 0.04, 0.32, 0.02, 0, -0.9, 0.145, M.coreViolet);
+      addBox(leg, 0.33, 0.16, 0.5, 0, -1.24, 0.08, M.titanDark);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.24, 'legL');
+    buildLeg(0.24, 'legR');
+
+    addBox(g, 0.64, 0.24, 0.42, 0, 1.38, 0, M.titanDark);
+    addBox(g, 0.68, 0.07, 0.46, 0, 1.52, 0, M.titanGold);
+
+    const torso = new THREE.Group();
+    torso.position.set(0, 1.56, 0);
+    g.add(torso);
+    refs.torso = torso;
+    addBox(torso, 0.58, 0.3, 0.42, 0, 0.14, 0, M.titanDark);
+    addBox(torso, 0.88, 0.66, 0.54, 0, 0.6, 0, M.tvBody);
+    addBox(torso, 0.3, 0.44, 0.06, -0.26, 0.64, 0.28, M.titanWhite).rotation.y = 0.12;
+    addBox(torso, 0.3, 0.44, 0.06, 0.26, 0.64, 0.28, M.titanWhite).rotation.y = -0.12;
+    addBox(torso, 0.9, 0.07, 0.56, 0, 0.9, 0, M.titanGold);
+    addBox(torso, 0.56, 0.16, 0.06, 0, 0.6, 0.28, M.coreViolet);
+    addBox(torso, 0.36, 0.26, 0.06, 0, 0.32, 0.22, M.tvBezel);
+
+    // 背板
+    addBox(torso, 0.6, 0.54, 0.24, 0, 0.62, -0.38, M.titanDark);
+    [-0.2, 0.2].forEach((tx) => {
+      const th = addCyl(torso, 0.09, 0.3, tx, 0.3, -0.48, M.tvBody);
+      const jet = new THREE.Mesh(GEO.cone, new THREE.MeshBasicMaterial({ color: 0xc08bff, transparent: true, opacity: 0.75 }));
+      jet.scale.set(0.2, 0.42, 0.2);
+      jet.position.set(tx, -0.04, -0.5);
+      jet.rotation.x = Math.PI;
+      torso.add(jet);
+      refs.thrusters.push(jet);
+    });
+
+    // 脖子
+    addCyl(torso, 0.12, 0.14, 0, 0.98, 0, M.titanDark);
+
+    // 电视头
+    const head = new THREE.Group();
+    head.position.set(0, 1.12, 0.02);
+    torso.add(head);
+    refs.head = head;
+    addBox(head, 0.86, 0.68, 0.46, 0, 0.14, 0, M.tvBody);
+    addBox(head, 0.92, 0.06, 0.5, 0, 0.5, 0, M.titanWhite);
+    addBox(head, 0.9, 0.07, 0.5, 0, -0.22, 0, M.titanDark);
+    addBox(head, 0.76, 0.56, 0.04, 0, 0.14, 0.24, M.tvBezel);
+
+    // 动态屏幕纹理
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 116;
+    const ctx = canvas.getContext('2d');
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    const tvMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    const screen = new THREE.Mesh(GEO.plane, tvMat);
+    screen.scale.set(0.68, 0.48, 1);
+    screen.position.set(0, 0.14, 0.265);
+    head.add(screen);
+    refs.tv = { canvas, ctx, tex, t: 0, mode: 0 };
+
+    // 天线
+    const a1 = new THREE.Group();
+    a1.position.set(-0.2, 0.52, -0.1);
+    a1.rotation.z = 0.42;
+    addCyl(a1, 0.016, 0.46, 0, 0.23, 0, M.titanGold);
+    addSphere(a1, 0.08, 0.08, 0.08, 0, 0.48, 0, M.coreViolet);
+    head.add(a1);
+    const a2 = new THREE.Group();
+    a2.position.set(0.2, 0.52, -0.1);
+    a2.rotation.z = -0.42;
+    addCyl(a2, 0.016, 0.46, 0, 0.23, 0, M.titanGold);
+    addSphere(a2, 0.08, 0.08, 0.08, 0, 0.48, 0, M.coreViolet);
+    head.add(a2);
+
+    // 旋钮 + 侧把手
+    addCyl(head, 0.05, 0.05, 0.45, 0.26, 0.14, M.tvKnob, Math.PI / 2);
+    addCyl(head, 0.05, 0.05, 0.45, 0.1, 0.14, M.tvKnob, Math.PI / 2);
+    addBox(head, 0.06, 0.34, 0.16, -0.46, 0.14, 0, M.titanGold);
+    addBox(head, 0.06, 0.34, 0.16, 0.5, 0.14, 0, M.titanGold);
+
+    // 手臂 + 肩部音响
+    function buildArm(x, key) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 0.84, 0);
+      addBox(arm, 0.25, 0.46, 0.27, 0, -0.24, 0, M.tvBody);
+      addBox(arm, 0.29, 0.15, 0.31, 0, -0.5, 0, M.titanWhite);
+      addBox(arm, 0.29, 0.44, 0.31, 0, -0.78, 0, M.titanDark);
+      addBox(arm, 0.05, 0.3, 0.03, 0, -0.78, 0.165, M.coreViolet);
+      addBox(arm, 0.23, 0.19, 0.25, 0, -1.09, 0.01, M.titanWhite);
+      // 肩部音响
+      const sp = new THREE.Group();
+      sp.position.set(x < 0 ? -0.12 : 0.12, 0.2, 0);
+      addBox(sp, 0.42, 0.36, 0.46, 0, 0, -0.02, M.titanDark);
+      const cone = addCyl(sp, 0.15, 0.16, 0, 0, -0.26, M.tvBody, Math.PI / 2);
+      addCyl(sp, 0.07, 0.05, 0, 0, -0.35, M.coreViolet, Math.PI / 2);
+      const ring = new THREE.Mesh(GEO.ringLens, M.titanGold);
+      ring.scale.set(0.34, 0.34, 0.34);
+      ring.position.set(0, 0, -0.345);
+      sp.add(ring);
+      arm.add(sp);
+      if (key === 'armL') { refs.speakerL = cone; }
+      g.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.64, 'armL');
+    buildArm(0.64, 'armR');
+
+    g.scale.setScalar(1.78);
+    g.userData.refs = refs;
+    g.userData.kind = 'titanTV';
+    return g;
+  }
+
+  /** 泰坦监控 2.5「无力以赴」· 超战损 */
+  function createTitanDamaged() {
+    const g = new THREE.Group();
+    const refs = { thrusters: [], sparks: [] };
+    const coreMat = M.coreCyan.clone();
+    coreMat.emissive.setHex(0xff5a2a);
+    coreMat.emissiveIntensity = 1.4;
+    const eyeMat = M.lens.clone();
+    eyeMat.emissive.setHex(0xff3344);
+    eyeMat.emissiveIntensity = 1.2;
+    refs.coreMat = coreMat;
+    refs.eyeMat = eyeMat;
+
+    function buildLeg(x, key) {
+      const leg = new THREE.Group();
+      leg.position.set(x, 1.34, 0);
+      addBox(leg, 0.3, 0.58, 0.34, 0, -0.3, 0, M.titanDark);
+      addBox(leg, 0.34, 0.2, 0.38, 0, -0.6, 0.03, M.titanArmor);
+      addBox(leg, 0.25, 0.54, 0.29, 0, -0.9, 0, M.titanArmor);
+      addBox(leg, 0.34, 0.16, 0.52, 0, -1.24, 0.09, M.titanDark);
+      if (x < 0) {
+        // 左腿装甲碎裂
+        addBox(leg, 0.1, 0.3, 0.04, -0.1, -0.86, 0.15, M.cable).rotation.z = 0.35;
+        addWire(leg, -0.14, -0.62, 0.16, 0.1, -1.0, 0.14, M.cableRed, 0.025);
+      } else {
+        addBox(leg, 0.04, 0.3, 0.02, 0, -0.9, 0.15, coreMat);
+      }
+      addBox(leg, 0.12, 0.2, 0.05, x < 0 ? 0.12 : -0.12, -1.2, 0.2, M.scorch);
+      g.add(leg);
+      refs[key] = leg;
+    }
+    buildLeg(-0.24, 'legL');
+    buildLeg(0.24, 'legR');
+
+    addBox(g, 0.66, 0.24, 0.42, 0, 1.38, 0, M.titanDark);
+    addBox(g, 0.22, 0.3, 0.06, -0.3, 1.28, 0.2, M.titanArmor).rotation.z = 0.32;
+    addBox(g, 0.7, 0.07, 0.46, 0, 1.52, 0, M.titanArmor);
+
+    const torso = new THREE.Group();
+    torso.position.set(0, 1.56, 0);
+    torso.rotation.x = 0.1;
+    g.add(torso);
+    refs.torso = torso;
+    addBox(torso, 0.6, 0.3, 0.42, 0, 0.14, 0, M.titanDark);
+    addBox(torso, 0.92, 0.68, 0.56, 0, 0.6, 0, M.titanArmor);
+    // 碎裂胸甲：焦痕 + 翘起的装甲片 + 外露线路
+    addBox(torso, 0.34, 0.5, 0.06, -0.27, 0.64, 0.29, M.titanDark).rotation.y = 0.22;
+    addBox(torso, 0.3, 0.4, 0.06, 0.28, 0.66, 0.29, M.titanArmor).rotation.z = -0.24;
+    addBox(torso, 0.26, 0.16, 0.05, -0.2, 0.78, 0.32, M.scorch);
+    addBox(torso, 0.2, 0.2, 0.05, 0.22, 0.44, 0.32, M.scorch);
+    addBox(torso, 0.26, 0.1, 0.03, 0.16, 0.52, 0.34, coreMat);
+    addWire(torso, -0.3, 0.7, 0.33, -0.16, 0.36, 0.36, M.cableRed, 0.03);
+    addWire(torso, -0.24, 0.62, 0.35, 0.02, 0.24, 0.38, M.cable, 0.035);
+    addWire(torso, 0.2, 0.4, 0.34, 0.12, 0.08, 0.4, M.cable, 0.03);
+    addWire(torso, -0.08, 0.3, 0.36, -0.2, 0.02, 0.42, M.cableRed, 0.025);
+    // 胶带补丁
+    addBox(torso, 0.36, 0.06, 0.02, -0.08, 0.66, 0.345, M.tape).rotation.z = -0.28;
+    addBox(torso, 0.3, 0.05, 0.02, 0.18, 0.56, 0.345, M.tape).rotation.z = 0.34;
+    // 核心：忽明忽暗
+    addBox(torso, 0.34, 0.34, 0.1, 0, 0.6, 0.28, M.titanDark);
+    const core = new THREE.Mesh(GEO.sphere, coreMat);
+    core.scale.set(0.24, 0.24, 0.24);
+    core.position.set(0, 0.6, 0.34);
+    torso.add(core);
+    const coreRing = new THREE.Mesh(GEO.ringLens, M.titanArmor);
+    coreRing.scale.set(0.5, 0.5, 0.5);
+    coreRing.position.set(0, 0.6, 0.34);
+    torso.add(coreRing);
+    refs.core = core;
+
+    // 背包：半毁，只剩一侧推进器
+    addBox(torso, 0.6, 0.52, 0.24, 0, 0.62, -0.4, M.titanDark);
+    addBox(torso, 0.28, 0.2, 0.1, 0.12, 0.78, -0.55, M.scorch);
+    const th = addCyl(torso, 0.1, 0.32, -0.22, 0.3, -0.5, M.titanArmor);
+    th.rotation.x = 0.32;
+    const jet = new THREE.Mesh(GEO.cone, new THREE.MeshBasicMaterial({ color: 0xff8a4f, transparent: true, opacity: 0.4 }));
+    jet.scale.set(0.16, 0.24, 0.16);
+    jet.position.set(-0.22, -0.04, -0.57);
+    jet.rotation.x = Math.PI + 0.32;
+    torso.add(jet);
+    refs.thrusters.push(jet);
+    addWire(torso, 0.24, 0.5, -0.52, 0.3, 0.14, -0.56, M.cableRed, 0.03);
+    addWire(torso, 0.16, 0.4, -0.52, 0.1, 0.04, -0.6, M.cable, 0.03);
+
+    // 脖子 + 歪斜的头
+    addCyl(torso, 0.11, 0.12, 0, 0.98, 0, M.titanDark);
+    const head = new THREE.Group();
+    head.position.set(0.03, 1.08, 0.02);
+    head.rotation.z = -0.13;
+    head.rotation.x = 0.08;
+    torso.add(head);
+    refs.head = head;
+    addBox(head, 0.56, 0.42, 0.7, 0, 0.02, 0.02, M.titanArmor);
+    addBox(head, 0.6, 0.07, 0.74, 0, 0.24, 0.02, M.titanDark);
+    addBox(head, 0.3, 0.1, 0.5, -0.22, 0.3, 0, M.scorch).rotation.z = 0.2;
+    addBox(head, 0.58, 0.08, 0.72, 0, -0.2, 0.02, M.titanDark);
+    addCyl(head, 0.18, 0.24, 0, 0.02, 0.42, M.titanDark, Math.PI / 2);
+    addCyl(head, 0.145, 0.03, 0, 0.02, 0.55, eyeMat, Math.PI / 2);
+    const hr = new THREE.Mesh(GEO.ringLens, M.titanArmor);
+    hr.scale.set(0.36, 0.36, 0.36);
+    hr.position.set(0, 0.02, 0.545);
+    head.add(hr);
+    // 镜头裂纹
+    addBox(head, 0.03, 0.3, 0.02, 0.02, 0.02, 0.565, M.scorch).rotation.z = 0.5;
+    addBox(head, 0.03, 0.2, 0.02, -0.04, 0.02, 0.565, M.scorch).rotation.z = -0.9;
+    addCyl(head, 0.06, 0.12, 0.24, 0.12, 0.36, M.titanDark, Math.PI / 2);
+    addCyl(head, 0.042, 0.03, 0.24, 0.12, 0.43, coreMat, Math.PI / 2);
+    // 断掉的副镜头
+    addCyl(head, 0.05, 0.06, -0.24, 0.12, 0.38, M.titanDark, Math.PI / 2);
+    addWire(head, -0.22, 0.1, 0.4, -0.26, -0.06, 0.46, M.cable, 0.02);
+    // 弯掉的天线
+    const ant = new THREE.Group();
+    ant.position.set(-0.2, 0.26, -0.2);
+    ant.rotation.z = 0.85;
+    addCyl(ant, 0.014, 0.3, 0, 0.15, 0, M.titanArmor);
+    addBox(ant, 0.1, 0.1, 0.1, 0, 0.3, 0, coreMat);
+    head.add(ant);
+    addCyl(head, 0.014, 0.16, 0.2, 0.34, -0.2, M.titanArmor).rotation.z = -0.2;
+
+    // 手臂：左臂垂落，右臂炮管断裂冒电
+    function buildArm(x, key, broken) {
+      const arm = new THREE.Group();
+      arm.position.set(x, 0.84, 0);
+      addBox(arm, 0.26, 0.46, 0.28, 0, -0.24, 0, M.titanDark);
+      addBox(arm, 0.3, 0.16, 0.32, 0, -0.5, 0, M.titanArmor);
+      addBox(arm, 0.3, 0.46, 0.32, 0, -0.78, 0, M.titanArmor);
+      addBox(arm, 0.2, 0.18, 0.24, 0, -1.08, 0.01, M.titanDark);
+      if (broken) {
+        addBox(arm, 0.22, 0.14, 0.06, 0.02, -0.72, 0.17, M.scorch).rotation.z = 0.3;
+        addWire(arm, 0.08, -0.9, 0.18, 0.18, -1.16, 0.2, M.cableRed, 0.03);
+        addWire(arm, -0.04, -0.95, 0.18, -0.14, -1.24, 0.16, M.cable, 0.028);
+        // 断炮口
+        addCyl(arm, 0.1, 0.22, 0, -0.78, 0.3, M.titanDark, Math.PI / 2);
+        const spark = new THREE.Object3D();
+        spark.position.set(0, -0.78, 0.46);
+        arm.add(spark);
+        refs.sparks.push(spark);
+      }
+      if (!broken) {
+        // 只剩半块肩甲
+        addBox(arm, 0.4, 0.18, 0.5, 0.02, 0.1, 0, M.titanArmor).rotation.z = -0.25;
+        addCone(arm, 0.05, 0.18, 0.14, 0.24, -0.1, M.titanArmor);
+      } else {
+        addBox(arm, 0.42, 0.16, 0.5, 0.04, 0.04, 0, M.titanDark).rotation.z = 0.32;
+        addBox(arm, 0.1, 0.1, 0.2, 0.16, 0.18, 0.1, coreMat);
+      }
+      g.add(arm);
+      refs[key] = arm;
+    }
+    buildArm(-0.66, 'armL', false);
+    buildArm(0.66, 'armR', true);
+    refs.armL.rotation.z = 0.2;
+
+    // 总体焦黑、疲惫
+    g.scale.setScalar(2.0);
+    g.userData.refs = refs;
+    g.userData.kind = 'titanDamaged';
+    return g;
+  }
+
+  /* ==================== 角色预览渲染器 ==================== */
+  const Preview = {
+    inited: false,
+    running: false,
+    raf: 0,
+    t: 0,
+    start() {
+      if (!this.init()) return;
+      if (this.running) return;
+      this.running = true;
+      this.resize();
+      const loop = () => {
+        if (!this.running) return;
+        this.raf = requestAnimationFrame(loop);
+        this.t += 0.016;
+        if (this.group) this.group.rotation.y = this.t * 0.65;
+        this.renderer.render(this.scene, this.camera);
+      };
+      loop();
+    },
+    stop() {
+      this.running = false;
+      if (this.raf) cancelAnimationFrame(this.raf);
+    },
+    resize() {
+      if (!this.renderer) return;
+      const el = this.canvas.parentElement;
+      const w = Math.max(140, el.clientWidth);
+      const h = Math.max(180, el.clientHeight);
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+    },
+    init() {
+      if (this.inited) return true;
+      const canvas = $('#preview-canvas');
+      if (!canvas) return false;
+      this.canvas = canvas;
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.outputEncoding = THREE.sRGBEncoding;
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 60);
+      this.camera.position.set(0, 1.6, 3.7);
+      this.camera.lookAt(0, 1.02, 0);
+
+      this.scene.add(new THREE.HemisphereLight(0xa9d8ff, 0x0a0f18, 1.1));
+      const key = new THREE.DirectionalLight(0xd6efff, 1.5);
+      key.position.set(2.4, 4, 3);
+      this.scene.add(key);
+      const rim = new THREE.PointLight(0x4fe3ff, 1.6, 14);
+      rim.position.set(-2.4, 2.6, -2.2);
+      this.scene.add(rim);
+      const red = new THREE.PointLight(0xff4157, 0.8, 12);
+      red.position.set(2.6, 1.4, -2.4);
+      this.scene.add(red);
+
+      const disc = new THREE.Mesh(GEO.cyl, new THREE.MeshStandardMaterial({ color: 0x0b1622, roughness: 0.4, metalness: 0.6 }));
+      disc.scale.set(3.2, 0.12, 3.2);
+      disc.position.y = -0.06;
+      this.scene.add(disc);
+
+      const ring = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.scale.set(1.55, 1.55, 1.55);
+      ring.position.y = 0.012;
+      this.scene.add(ring);
+      const ring2 = ring.clone();
+      ring2.scale.set(1.05, 1.05, 1.05);
+      this.scene.add(ring2);
+
+      this.role = 'cameraman';
+      this.group = createCameraman(1);
+      this.scene.add(this.group);
+      this.inited = true;
+      return true;
+    },
+    setRole(role) {
+      if (!this.init()) return;
+      const r = role === 'speakerman' ? 'speakerman' : 'cameraman';
+      if (this.role === r && this.group) return;
+      this.role = r;
+      if (this.group) this.scene.remove(this.group);
+      try {
+        this.group = r === 'speakerman' ? createSpeakerman(1) : createCameraman(1);
+      } catch (e) {
+        this.group = createCameraman(1);
+      }
+      this.scene.add(this.group);
+    }
+  };
+
+  /* ==================== 游戏主类 ==================== */
+  class Game {
+    constructor() {
+      this.canvas = $('#game-canvas');
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance'
+      });
+      this.renderer.outputEncoding = THREE.sRGBEncoding;
+      if ('toneMapping' in this.renderer) {
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.12;
+      }
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.quality = S.quality || 'high';
+      this.role = (S.save && S.save.role === 'speakerman') ? 'speakerman' : 'cameraman';
+      this.fps = 60;
+      this._fpsFrames = 0;
+      this._fpsTime = 0;
+      this.updateFxTimer = 0;
+      this.applyQuality(this.quality);
+
+      this.scene = new THREE.Scene();
+      this.scene.background = new THREE.Color(0x05080f);
+      this.scene.fog = new THREE.Fog(0x05080f, 26, 82);
+
+      this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 300);
+      this.camera.position.set(0, 4.2, 7.5);
+
+      this.clock = new THREE.Clock();
+      this.keys = {};
+      this.input = { joyX: 0, joyY: 0 };
+      this.pointers = new Map();
+      this.joy = null;
+      this.look = null;
+
+      this.colliders = [];
+      this.enemies = [];
+      this.effects = [];
+      this.particles = [];
+      this.pool = { toilet: [], toiletM: [], cameraman: [] };
+      this.poolLimit = 10;
+
+      this.player = {
+        pos: new THREE.Vector3(0, 0, 0),
+        yaw: Math.PI,
+        targetYaw: Math.PI,
+        hp: 100,
+        maxHp: 100,
+        stage: 0,
+        branch: null,
+        xp: 0,
+        kills: 0,
+        deaths: 0,
+        speed: 4.4,
+        dmg: 10,
+        radius: 0.42,
+        attackCd: 0,
+        skillCd: 0,
+        punchT: 0,
+        walkT: 0,
+        hurtT: 0,
+        regenT: 0,
+        dead: false,
+        group: null,
+        refs: null,
+        knock: new THREE.Vector3()
+      };
+
+      this.camYaw = 0;
+      this.camPitch = 0.3;
+      this.camDist = 6.6;
+
+      this.wave = 1;
+      this.waveTimer = 30;
+      this.spawnTimer = 1.2;
+      this.time = 0;
+      this.sessionTime = 0;
+      this.playBase = 0;
+      this.saveTimer = AUTO_SAVE;
+      this.hudTimer = 0;
+      this.tipTimer = 0;
+      this.tipIndex = 0;
+
+      this.running = false;
+      this.paused = true;
+      this.uiPaused = false;
+      this.disconnected = false;
+      this.evolving = false;
+      this.shake = 0;
+      this.attackTimer = 0;
+      this.loopStarted = false;
+      this.boundLoop = this.loop.bind(this);
+      this.spawnedOnce = false;
+
+      this.buildWorld();
+      this.initMultiplayerScene();
+      this.applyQuality(this.quality);
+      this.buildPlayerModel(0);
+      this.bindInput();
+
+      window.addEventListener('resize', () => {
+        this.resize();
+        if (Preview.running) Preview.resize();
+      });
+      this.resize();
+
+      this.updateHUD(true);
+    }
+
+    /* ---------- 世界 ---------- */
+    buildWorld() {
+      const scene = this.scene;
+
+      scene.add(new THREE.HemisphereLight(0x9fc7ff, 0x0a0e16, 0.9));
+      const dir = new THREE.DirectionalLight(0xbcd8ff, 1.15);
+      dir.position.set(-16, 24, 12);
+      dir.castShadow = true;
+      dir.shadow.mapSize.set(1024, 1024);
+      dir.shadow.camera.left = -22;
+      dir.shadow.camera.right = 22;
+      dir.shadow.camera.top = 22;
+      dir.shadow.camera.bottom = -22;
+      dir.shadow.camera.near = 1;
+      dir.shadow.camera.far = 80;
+      dir.shadow.bias = -0.0008;
+      scene.add(dir);
+      scene.add(dir.target);
+      this.sun = dir;
+
+      const red = new THREE.PointLight(0xff2f45, 0.7, 50);
+      red.position.set(-12, 8, -16);
+      scene.add(red);
+      const cyan = new THREE.PointLight(0x4fe3ff, 0.5, 40);
+      cyan.position.set(12, 5, 10);
+      scene.add(cyan);
+
+      const groundMat = new THREE.MeshStandardMaterial({ color: 0x0a1018, roughness: 0.93, metalness: 0.15 });
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const grid = new THREE.GridHelper(140, 70, 0x1c5a6c, 0x102732);
+      grid.position.y = 0.012;
+      grid.material.transparent = true;
+      grid.material.opacity = 0.55;
+      scene.add(grid);
+
+      // 基地
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(7, 48), new THREE.MeshBasicMaterial({ color: 0x0b2b3a, transparent: true, opacity: 0.55 }));
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.y = 0.016;
+      scene.add(pad);
+      const baseRing = new THREE.Mesh(new THREE.RingGeometry(6.4, 7, 64), new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+      baseRing.rotation.x = -Math.PI / 2;
+      baseRing.position.y = 0.025;
+      scene.add(baseRing);
+      this.baseRing = baseRing;
+
+      const baseRing2 = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.2, 48), new THREE.MeshBasicMaterial({ color: 0x2b7f95, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+      baseRing2.rotation.x = -Math.PI / 2;
+      baseRing2.position.y = 0.022;
+      scene.add(baseRing2);
+
+      const cone = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.2, 4.8, 9, 24, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false })
+      );
+      cone.position.y = 4.5;
+      scene.add(cone);
+
+      const label = makeTextSprite('监控基地 // CAM BASE');
+      label.position.set(0, 5.8, 0);
+      scene.add(label);
+
+      // 边界
+      const edgeMat = new THREE.MeshBasicMaterial({ color: 0x2a7f96, transparent: true, opacity: 0.28 });
+      const edges = [
+        [0, 0.15, -ARENA, 80, 0.3, 0.25],
+        [0, 0.15, ARENA, 80, 0.3, 0.25],
+        [-ARENA, 0.15, 0, 0.25, 0.3, 80],
+        [ARENA, 0.15, 0, 0.25, 0.3, 80]
+      ];
+      edges.forEach((e) => {
+        const m = new THREE.Mesh(GEO.box, edgeMat);
+        m.scale.set(e[3], e[4], e[5]);
+        m.position.set(e[0], e[1], e[2]);
+        scene.add(m);
+      });
+
+      // 星空
+      const starPositions = new Float32Array(600 * 3);
+      for (let i = 0; i < 600; i++) {
+        starPositions[i * 3] = (Math.random() - 0.5) * 220;
+        starPositions[i * 3 + 1] = 20 + Math.random() * 70;
+        starPositions[i * 3 + 2] = (Math.random() - 0.5) * 220;
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+        color: 0x9fc4ff, size: 0.55, transparent: true, opacity: 0.7, sizeAttenuation: true, fog: false
+      }));
+      scene.add(stars);
+
+      // 月亮
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(5.5, 24, 16), new THREE.MeshBasicMaterial({ color: 0xdcecff, fog: false }));
+      moon.position.set(-48, 58, -95);
+      scene.add(moon);
+      const moonGlow = new THREE.Mesh(new THREE.SphereGeometry(8.4, 20, 14), new THREE.MeshBasicMaterial({ color: 0x4e8bb5, transparent: true, opacity: 0.16, fog: false }));
+      moonGlow.position.copy(moon.position);
+      scene.add(moonGlow);
+
+      // 建筑
+      const rng = mulberry32(20261212);
+      const buildingMats = [0x0a1220, 0x0c1524, 0x0e1929, 0x091019].map((c) => new THREE.MeshStandardMaterial({
+        color: c, roughness: 0.9, metalness: 0.12, emissive: 0x050d16, emissiveIntensity: 0.7
+      }));
+      const windowMat = new THREE.MeshBasicMaterial({ color: 0x2f8ba3, transparent: true, opacity: 0.5 });
+      const redMat = new THREE.MeshBasicMaterial({ color: 0xff3d4f, transparent: true, opacity: 0.8 });
+
+      for (let i = 0; i < 36; i++) {
+        const ang = (i / 36) * Math.PI * 2 + rng() * 0.07;
+        const dist = 27 + rng() * 26;
+        const w = 3.4 + rng() * 5.6;
+        const d = 3.4 + rng() * 5.6;
+        const h = 4 + rng() * 17;
+        const x = Math.cos(ang) * dist;
+        const z = Math.sin(ang) * dist;
+        const mat = buildingMats[Math.floor(rng() * buildingMats.length)];
+        const b = addBox(scene, w, h, d, x, h / 2 - 0.2, z, mat);
+        b.castShadow = false;
+
+        if (rng() > 0.3) {
+          const wm = new THREE.Mesh(GEO.box, windowMat);
+          const ww = 0.18 + rng() * 0.25;
+          wm.scale.set(ww, h * (0.35 + rng() * 0.4), 0.06);
+          wm.position.set(x + (rng() > 0.5 ? w / 2 + 0.03 : -w / 2 - 0.03), h * 0.5, z + (rng() - 0.5) * d * 0.5);
+          scene.add(wm);
+        }
+        if (rng() > 0.55) {
+          const warm = new THREE.Mesh(GEO.box, windowMat);
+          warm.scale.set(w * 0.5, 0.12, 0.08);
+          warm.position.set(x, h - 1.2, z + d / 2 + 0.04);
+          scene.add(warm);
+        }
+        if (rng() > 0.6) {
+          const rl = new THREE.Mesh(GEO.box, redMat);
+          rl.scale.set(0.16, 0.16, 0.16);
+          rl.position.set(x, h + 0.35, z);
+          scene.add(rl);
+        }
+
+        if (Math.abs(x) < 46 && Math.abs(z) < 46) {
+          this.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+        }
+      }
+
+      // 场内掩体
+      const crateMat = new THREE.MeshStandardMaterial({ color: 0x1a2838, roughness: 0.7, metalness: 0.35 });
+      const crateEdge = new THREE.MeshStandardMaterial({ color: 0x2c4256, roughness: 0.4, metalness: 0.7 });
+      for (let i = 0; i < 10; i++) {
+        const ang = rng() * Math.PI * 2;
+        const dist = 9 + rng() * 15;
+        const x = Math.cos(ang) * dist;
+        const z = Math.sin(ang) * dist;
+        const w = 1.6 + rng() * 1.6;
+        const h = 1 + rng() * 1.5;
+        const d = 1.6 + rng() * 1.6;
+        const c = addBox(scene, w, h, d, x, h / 2, z, crateMat);
+        c.castShadow = false;
+        const top = addBox(scene, w * 1.04, 0.1, d * 1.04, x, h + 0.03, z, crateEdge);
+        top.castShadow = false;
+        this.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+      }
+
+      // 地面警示标
+      const warnMat = new THREE.MeshBasicMaterial({ color: 0x8a1f2b, transparent: true, opacity: 0.35 });
+      for (let i = 0; i < 14; i++) {
+        const a = rng() * Math.PI * 2;
+        const r = 8 + rng() * 24;
+        const m = new THREE.Mesh(GEO.box, warnMat);
+        m.scale.set(2 + rng() * 3, 0.01, 0.16);
+        m.position.set(Math.cos(a) * r, 0.02, Math.sin(a) * r);
+        m.rotation.y = rng() * Math.PI;
+        scene.add(m);
+      }
+    }
+
+    /* ---------- 玩家模型 ---------- */
+    buildPlayerModel(stage) {
+      const p = this.player;
+      this.testModel = null;
+      const role = this.role || 'cameraman';
+      if (p.group) this.scene.remove(p.group);
+      const st = clamp(stage, 0, maxStageOf(role));
+      let g;
+      if (role === 'speakerman') g = createSpeakerman(st);
+      else if (st >= 3) g = createSpiderCameraman();
+      else g = createCameraman(st);
+      g.position.copy(p.pos);
+      g.rotation.y = p.yaw;
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = false;
+        }
+      });
+      this.scene.add(g);
+      p.group = g;
+      p.refs = g.userData.refs;
+    }
+
+    /* ---------- 输入 ---------- */
+    bindInput() {
+      const canvas = this.canvas;
+
+      window.addEventListener('keydown', (e) => {
+        if (S.screen !== 'game') return;
+        const tg = e.target;
+        if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable)) {
+          this.keys[e.code] = false;
+          return;
+        }
+        if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyJ', 'KeyK'].includes(e.code)) {
+          e.preventDefault();
+        }
+        this.keys[e.code] = true;
+        if (e.repeat) return;
+        if (e.code === 'KeyJ' || e.code === 'Space') this.attack();
+        if (e.code === 'KeyK') this.useSkill();
+      });
+
+      window.addEventListener('keyup', (e) => {
+        this.keys[e.code] = false;
+      });
+
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (S.screen !== 'game') return;
+        AudioFX.ensure();
+        canvas.setPointerCapture(e.pointerId);
+        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const isTouch = e.pointerType === 'touch';
+        if (isTouch && e.clientX < window.innerWidth * 0.45) {
+          this.joy = { id: e.pointerId, cx: e.clientX, cy: e.clientY };
+          const joy = $('#joystick');
+          joy.style.left = `${e.clientX}px`;
+          joy.style.top = `${e.clientY}px`;
+          joy.classList.remove('hidden');
+          $('#joy-knob').style.transform = 'translate(0px, 0px)';
+        } else {
+          this.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!this.pointers.has(e.pointerId)) return;
+        if (this.joy && this.joy.id === e.pointerId) {
+          let dx = e.clientX - this.joy.cx;
+          let dy = e.clientY - this.joy.cy;
+          const max = 52;
+          const len = Math.hypot(dx, dy);
+          if (len > max) {
+            dx = (dx / len) * max;
+            dy = (dy / len) * max;
+          }
+          $('#joy-knob').style.transform = `translate(${dx}px, ${dy}px)`;
+          this.input.joyX = dx / max;
+          this.input.joyY = dy / max;
+        } else if (this.look && this.look.id === e.pointerId) {
+          const dx = e.clientX - this.look.x;
+          const dy = e.clientY - this.look.y;
+          this.look.x = e.clientX;
+          this.look.y = e.clientY;
+          this.camYaw -= dx * 0.005;
+          this.camPitch = clamp(this.camPitch + dy * 0.004, 0.04, 0.9);
+        }
+      });
+
+      const endPointer = (e) => {
+        this.pointers.delete(e.pointerId);
+        if (this.joy && this.joy.id === e.pointerId) {
+          this.joy = null;
+          this.input.joyX = 0;
+          this.input.joyY = 0;
+          const joy = $('#joystick');
+          joy.classList.add('hidden');
+          $('#joy-knob').style.transform = 'translate(0px, 0px)';
+        }
+        if (this.look && this.look.id === e.pointerId) this.look = null;
+      };
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        this.camDist = clamp(this.camDist + e.deltaY * 0.0035, 4, 10.5);
+      }, { passive: false });
+
+      $('#btn-attack').addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        AudioFX.ensure();
+        this.attack();
+      });
+      $('#btn-skill').addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        AudioFX.ensure();
+        this.useSkill();
+      });
+      $('#btn-respawn').addEventListener('click', () => this.respawn());
+
+      document.addEventListener('pointerdown', () => AudioFX.ensure(), { once: true });
+    }
+
+    /* ---------- 存档应用 ---------- */
+    applySave(save) {
+      const p = this.player;
+      const s = save || {};
+      this.playBase = Number(s.playTime) || 0;
+      p.kills = Number(s.kills) || 0;
+      p.deaths = Number(s.deaths) || 0;
+      p.xp = Number(s.xp) || 0;
+      this.wave = 1;
+      p.branch = null;
+      this.role = (s.role === 'speakerman') ? 'speakerman' : 'cameraman';
+      const stage = clamp(Number(s.stage) || 0, 0, maxStageOf(this.role));
+      this.setStage(stage, true);
+      p.hp = p.maxHp;
+      this.updateStageUI();
+      this.updateHUD(true);
+    }
+
+    currentBranch() {
+      return null; // 泰坦线已改为预告，当前无分支
+    }
+
+    currentRole() {
+      return this.role || (S.save && S.save.role) || 'cameraman';
+    }
+
+    currentStage() {
+      return stageData(this.player.stage, this.currentRole());
+    }
+
+    maxStage() {
+      return maxStageOf(this.currentRole());
+    }
+
+    setStage(stage, rebuild) {
+      const p = this.player;
+      const st = clamp(stage, 0, this.maxStage());
+      const data = stageData(st, this.currentRole());
+      p.stage = st;
+      p.maxHp = data.hp;
+      p.dmg = data.dmg;
+      p.speed = data.speed;
+      p.radius = data.radius;
+      if (rebuild !== false) this.buildPlayerModel(st);
+    }
+
+    updateStageUI() {
+      const data = this.currentStage();
+      const chip = $('#hud-stage');
+      if (chip) chip.textContent = data.name;
+    }
+
+    /* ---------- 启动 / 主循环 ---------- */
+    start() {
+      if (!this.loopStarted) {
+        this.loopStarted = true;
+        requestAnimationFrame(this.boundLoop);
+      }
+      this.running = true;
+      this.paused = false;
+      this.disconnected = false;
+      this.clock.getDelta();
+      if (!this.spawnedOnce) {
+        this.spawnedOnce = true;
+        for (let i = 0; i < 3; i++) this.spawnEnemy(true);
+      }
+      this.updateHUD(true);
+    }
+
+    loop() {
+      requestAnimationFrame(this.boundLoop);
+      const dt = Math.min(this.clock.getDelta(), 0.05);
+      this._fpsFrames += 1;
+      this._fpsTime += dt;
+      if (this._fpsTime >= 0.5) {
+        this.fps = Math.round(this._fpsFrames / this._fpsTime);
+        this._fpsFrames = 0;
+        this._fpsTime = 0;
+        const el = $('#hud-fps');
+        if (el) el.textContent = `${this.fps} FPS`;
+      }
+      if (this.running && !this.paused && !this.uiPaused && !this.disconnected && !this.player.dead) {
+        this.update(dt);
+      } else {
+        this.updateIdle(dt);
+      }
+      this.render(dt);
+    }
+
+    updateIdle(dt) {
+      this.time += dt;
+      if (this.baseRing) this.baseRing.rotation.z += dt * 0.08;
+      this.updateEffects(dt);
+      this.updateParticles(dt);
+    }
+
+    update(dt) {
+      this.time += dt;
+      this.sessionTime += dt;
+
+      this.updatePlayer(dt);
+      this.updateTitanVisuals(dt);
+      this.updateEnemies(dt);
+      this.updateProjectiles(dt);
+      this.updateRemotePlayers(dt);
+      this.updateSpecialPoint(dt);
+      this.updateEffects(dt);
+      this.updateParticles(dt);
+      this.updateCamera(dt);
+      this.updateWaves(dt);
+
+      if (this.baseRing) this.baseRing.rotation.z += dt * 0.15;
+
+      this.hudTimer += dt;
+      if (this.hudTimer > 0.1) {
+        this.hudTimer = 0;
+        this.updateHUD();
+      }
+
+      this.tipTimer += dt;
+      if (this.tipTimer > 12) {
+        this.tipTimer = 0;
+        this.tipIndex = (this.tipIndex + 1) % TIPS.length;
+        const tip = $('#hud-tip');
+        if (tip && !document.body.classList.contains('touch')) tip.textContent = TIPS[this.tipIndex];
+      }
+
+      this.branchDefer = Math.max(0, (this.branchDefer || 0) - dt);
+      this.saveTimer -= dt;
+      if (this.saveTimer <= 0) {
+        this.saveTimer = AUTO_SAVE;
+        saveNow(true);
+      }
+
+      if (!this.evolving) this.checkEvolve();
+    }
+
+    /* ---------- 玩家 ---------- */
+    updatePlayer(dt) {
+      const p = this.player;
+      const k = this.keys;
+
+      p.attackCd = Math.max(0, p.attackCd - dt);
+      p.skillCd = Math.max(0, p.skillCd - dt);
+      p.hurtT = Math.max(0, p.hurtT - dt);
+      p.regenT += dt;
+
+      if (p.regenT > 6 && p.hp < p.maxHp) {
+        p.hp = Math.min(p.maxHp, p.hp + 4.5 * dt);
+      }
+
+      if (this.attackTimer > 0) {
+        this.attackTimer -= dt;
+        if (this.attackTimer <= 0) this.meleeHit();
+      }
+
+      let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+      let r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+      f += -this.input.joyY;
+      r += this.input.joyX;
+
+      const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+      const move = forward.multiplyScalar(f).add(right.multiplyScalar(r));
+      const moving = move.lengthSq() > 0.0001;
+
+      let speed = p.speed;
+      if (k.ShiftLeft || k.ShiftRight) speed *= 1.3;
+
+      if (moving) {
+        move.normalize();
+        p.pos.addScaledVector(move, speed * dt);
+        p.targetYaw = Math.atan2(move.x, move.z);
+        p.walkT += dt * (speed / p.speed);
+      } else {
+        p.walkT += dt * 0.25;
+      }
+
+      if (p.knock.lengthSq() > 0.0001) {
+        p.pos.addScaledVector(p.knock, dt);
+        p.knock.multiplyScalar(Math.pow(0.002, dt));
+      }
+
+      this.resolveCollisions(p.pos, p.radius);
+      p.yaw = lerpAngle(p.yaw, p.targetYaw, 1 - Math.pow(0.0001, dt));
+
+      if (p.group) {
+        p.group.position.set(p.pos.x, p.pos.y + Math.abs(Math.sin(p.walkT * 9)) * 0.02, p.pos.z);
+        p.group.rotation.y = p.yaw;
+      }
+
+      const refs = p.refs;
+      if (refs) {
+        if (refs.spiderLegs) {
+          // 蜘蛛监控人：四条蛛腿交错踏步 + 躯干起伏 + 顶炮摆动
+          const amp = moving ? 1 : 0.14;
+          refs.spiderLegs.forEach((l) => {
+            l.root.rotation.y = l.baseAng + Math.sin(p.walkT * 10 + l.phase) * 0.24 * amp;
+            l.thigh.rotation.z = l.kneeUp + Math.sin(p.walkT * 10 + l.phase + 1.6) * 0.1 * amp;
+          });
+          if (refs.body) refs.body.position.y = 1.28 + Math.abs(Math.sin(p.walkT * 10)) * 0.05 * amp;
+          if (refs.topCannon && p.punchT <= 0) refs.topCannon.rotation.x = -0.35 + Math.sin(this.time * 2.2) * 0.08;
+        } else {
+          const swing = Math.sin(p.walkT * 9) * (moving ? 0.6 : 0.05);
+          if (refs.legL) refs.legL.rotation.x = swing;
+          if (refs.legR) refs.legR.rotation.x = -swing;
+          if (refs.armL) refs.armL.rotation.x = -swing * 0.9;
+          if (p.punchT <= 0 && refs.armR) refs.armR.rotation.x = swing * 0.9;
+          if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.4) * 0.05;
+        }
+      }
+
+      if (p.punchT > 0) {
+        p.punchT -= dt;
+        const t = 1 - Math.max(0, p.punchT) / 0.3;
+        if (refs && refs.armR) refs.armR.rotation.x = -Math.sin(t * Math.PI) * 1.9;
+        if (refs && refs.topCannon) refs.topCannon.rotation.x = -0.35 - Math.sin(t * Math.PI) * 0.45;
+      }
+      // 音响人：出拳时音浪环从主扬声器扩散
+      if (refs && refs.wave) {
+        const spkPulse = p.punchT > 0 ? (1 - Math.max(0, p.punchT) / 0.3) : 0;
+        refs.wave.material.opacity = spkPulse > 0 ? (1 - spkPulse) * 0.85 : 0;
+        const ws = 0.34 + spkPulse * 1.0;
+        refs.wave.scale.set(ws, ws, 0.12);
+      }
+    }
+
+    resolveCollisions(pos, radius) {
+      for (let i = 0; i < this.colliders.length; i++) {
+        const c = this.colliders[i];
+        const cx = clamp(pos.x, c.minX, c.maxX);
+        const cz = clamp(pos.z, c.minZ, c.maxZ);
+        let dx = pos.x - cx;
+        let dz = pos.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < radius * radius) {
+          if (d2 < 1e-6) {
+            const left = pos.x - c.minX;
+            const rightD = c.maxX - pos.x;
+            const front = pos.z - c.minZ;
+            const back = c.maxZ - pos.z;
+            const m = Math.min(left, rightD, front, back);
+            if (m === left) pos.x = c.minX - radius;
+            else if (m === rightD) pos.x = c.maxX + radius;
+            else if (m === front) pos.z = c.minZ - radius;
+            else pos.z = c.maxZ + radius;
+          } else {
+            const d = Math.sqrt(d2);
+            const push = (radius - d) / d;
+            pos.x += dx * push;
+            pos.z += dz * push;
+          }
+        }
+      }
+      pos.x = clamp(pos.x, -ARENA + 1, ARENA - 1);
+      pos.z = clamp(pos.z, -ARENA + 1, ARENA - 1);
+    }
+
+    pointBlocked(x, z, r) {
+      for (let i = 0; i < this.colliders.length; i++) {
+        const c = this.colliders[i];
+        const cx = clamp(x, c.minX, c.maxX);
+        const cz = clamp(z, c.minZ, c.maxZ);
+        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) < r * r) return true;
+      }
+      return false;
+    }
+
+    /* ---------- 攻击 ---------- */
+    attack() {
+      const p = this.player;
+      if (!this.running || this.paused || this.uiPaused || p.dead) return;
+      if (p.attackCd > 0) return;
+      if (this.currentRole() === 'cameraman' && p.stage >= 3) {
+        // 蜘蛛监控人：远程主炮
+        p.attackCd = 0.42;
+        p.punchT = 0.26;
+        if (p.regenT !== undefined) p.regenT = p.regenT;
+        this.fireSpiderShot();
+        return;
+      }
+      p.attackCd = 0.44;
+      p.punchT = 0.3;
+      this.attackTimer = 0.08;
+      const near = this.nearestEnemy(4.6);
+      if (near) {
+        p.targetYaw = Math.atan2(near.group.position.x - p.pos.x, near.group.position.z - p.pos.z);
+        p.yaw = p.targetYaw;
+      }
+      AudioFX.punch();
+    }
+
+    meleeHit() {
+      const p = this.player;
+      const range = 2.25 + p.stage * 0.45;
+      let hit = false;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.dying) continue;
+        const dx = e.group.position.x - p.pos.x;
+        const dz = e.group.position.z - p.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > range + e.radius || dist < 0.0001) continue;
+        const ang = Math.atan2(dx, dz);
+        let diff = Math.abs(((ang - p.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
+        if (diff < 1.15) {
+          this.hitEnemy(e, p.dmg, dx / dist, dz / dist);
+          hit = true;
+        }
+      }
+      this.hitRemoteMelee();
+      if (hit) this.shake = Math.max(this.shake, 0.13);
+    }
+
+    useSkill() {
+      const p = this.player;
+      if (!this.running || this.paused || this.uiPaused || p.dead) return;
+      if (p.skillCd > 0) return;
+      p.skillCd = SKILL_CD;
+      AudioFX.skill();
+      const radius = 7.5 + p.stage * 0.9;
+      this.ringEffect(p.pos, 0x4fe3ff, radius + 1, 0.85);
+      flashScreen();
+      this.shake = Math.max(this.shake, 0.24);
+
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        if (e.dying) continue;
+        const dx = e.group.position.x - p.pos.x;
+        const dz = e.group.position.z - p.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d <= radius) {
+          e.stun = 1.4;
+          this.hitEnemy(e, 16 + p.stage * 10, dx / (d || 1), dz / (d || 1));
+        }
+      }
+      this.hitRemoteSkill(radius);
+    }
+
+    hitEnemy(e, dmg, nx = 0, nz = 0) {
+      if (e.dying) return;
+      e.hp -= dmg;
+      e.pushX = (e.pushX || 0) + nx * 1.8;
+      e.pushZ = (e.pushZ || 0) + nz * 1.8;
+      this.spawnParticles(
+        new THREE.Vector3(e.group.position.x, 0.9, e.group.position.z),
+        e.kind === 'toilet' ? 0xff7b8c : 0x9fd8ff,
+        7,
+        2.6
+      );
+      AudioFX.hit();
+      if (e.hp <= 0) this.killEnemy(e);
+    }
+
+    killEnemy(e) {
+      if (e.dying) return;
+      e.dying = true;
+      e.dieT = 0.9;
+      const p = this.player;
+      p.kills += 1;
+      p.hp = Math.min(p.maxHp, p.hp + 3);
+      const buffed = Date.now() < this.buffUntil;
+      const gain = (e.medium ? 100 : (14 + this.wave * 2)) * (buffed ? 2 : 1);
+      this.addXp(gain);
+      if (e.medium) {
+        this.ringEffect(e.group.position, 0xffc857, 8.5, 0.8);
+        this.ringEffect(e.group.position, 0xff5646, 5.5, 0.6);
+        this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.1, e.group.position.z), 0xffd98a, 30, 6);
+        this.shake = Math.max(this.shake, 0.25);
+        toast(`击杀中型马桶人 · 能量 +${gain}${buffed ? '（2×加成）' : ''}`, 'good');
+      } else {
+        this.ringEffect(e.group.position, e.kind === 'toilet' ? 0xff4157 : 0x4fe3ff, 4.5, 0.5);
+        this.spawnParticles(new THREE.Vector3(e.group.position.x, 0.7, e.group.position.z), 0xffb3bd, 12, 4);
+      }
+      AudioFX.die();
+      this.updateHUD(true);
+    }
+
+    addXp(n) {
+      const p = this.player;
+      p.xp += n;
+    }
+
+    checkEvolve() {
+      const p = this.player;
+      if (p.stage >= this.maxStage()) return;
+      const cur = this.currentStage();
+      const need = cur.xpNext;
+      if (!need || p.xp < need) return;
+      if (!this.uiPaused && !this.evolving) this.evolve();
+    }
+
+    evolve() {
+      const p = this.player;
+      if (p.stage >= this.maxStage()) return;
+      const role = this.currentRole();
+      const cur = this.currentStage();
+      const nextStage = p.stage + 1;
+      const next = stageData(nextStage, role);
+      p.xp = Math.max(0, p.xp - (cur.xpNext || 0));
+      p.stage = nextStage;
+      p.maxHp = next.hp;
+      p.hp = next.hp;
+      p.dmg = next.dmg;
+      p.speed = next.speed;
+      p.radius = next.radius;
+      this.buildPlayerModel(p.stage);
+      this.evolving = true;
+      this.uiPaused = true;
+      const isSpider = role === 'cameraman' && p.stage >= 3;
+      const isBig = p.stage >= 2;
+      const fxScale = isSpider ? 1.7 : (isBig ? 1.25 : 1);
+      this.ringEffect(p.pos, role === 'speakerman' ? 0xffc857 : 0x4fe3ff, 12 * fxScale, 1.1);
+      this.ringEffect(p.pos, 0xffc857, 8 * fxScale, 0.8);
+      this.ringEffect(p.pos, role === 'speakerman' ? 0x4fe3ff : 0xa970ff, 5 * fxScale, 0.6);
+      this.spawnParticles(new THREE.Vector3(p.pos.x, isBig ? 1.6 : 1, p.pos.z), role === 'speakerman' ? 0xffd98a : 0x9ff4ff, Math.round(26 * (QUALITY[this.quality] || QUALITY.high).particles * (isSpider ? 1.8 : 1)), 6 + (isSpider ? 3 : 0));
+      flashScreen();
+      AudioFX.evolve();
+      this.shake = isSpider ? 0.45 : 0.3;
+      this.updateStageUI();
+      this.updateHUD(true);
+
+      const title = $('#evolve-title');
+      const desc = $('#evolve-desc');
+      const stats = $('#evolve-stats');
+      const DESC_CAM = {
+        1: '中型监控人：肩甲、背包、天线全部升级。更抗揍，也更疼。',
+        2: '大型监控人：重装胸甲、红色主镜头、护腕全部上线。',
+        3: '蜘蛛监控人：四条机械蛛腿、巨型蓝色主镜头、顶部信号炮——监控人线的终点形态。'
+      };
+      const DESC_SPK = {
+        1: '中型音响人：肩部双扬声器 + 信号天线，音浪开始成形。',
+        2: '大型音响人：四单元主音响头、双肩扬声器与功放背包全部上线——音响人线的终点形态。'
+      };
+      const DESC = role === 'speakerman' ? DESC_SPK : DESC_CAM;
+      if (title) title.textContent = `进化：${next.name}`;
+      if (desc) desc.textContent = DESC[p.stage] || '全面升级完成。';
+      if (stats) {
+        const pct = Math.max(1, Math.round((next.scale / cur.scale - 1) * 100));
+        stats.innerHTML = `
+          <div class="evolve-stat"><b>${next.hp}</b><i>生命上限</i></div>
+          <div class="evolve-stat"><b>${next.dmg}</b><i>近战伤害</i></div>
+          <div class="evolve-stat"><b>+${pct}%</b><i>体型增幅</i></div>
+        `;
+      }
+      showModal('modal-evolve');
+      saveNow(true);
+    }
+
+    /* ---------- 敌人 ---------- */
+    spawnEnemy(initial = false) {
+      const p = this.player;
+      const faction = (S.save && S.save.faction) || 'alliance';
+      const kind = faction === 'empire' ? 'cameraman' : 'toilet';
+      const pStage = p.stage || 0;
+
+      // 中型马桶人：只在中型 / 大型（含蜘蛛）阶段刷新
+      let isMedium = false;
+      if (kind === 'toilet' && pStage >= 1 && !initial) {
+        let medAlive = 0;
+        for (let i = 0; i < this.enemies.length; i++) {
+          const en = this.enemies[i];
+          if (!en.dying && en.medium) medAlive += 1;
+        }
+        const medCap = Math.min(2 + Math.floor(this.wave / 3), 5);
+        if (medAlive < medCap && Math.random() < 0.42) isMedium = true;
+      }
+
+      let x = 0;
+      let z = 0;
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 15 + Math.random() * 9;
+        x = clamp(p.pos.x + Math.cos(ang) * dist, -ARENA + 3, ARENA - 3);
+        z = clamp(p.pos.z + Math.sin(ang) * dist, -ARENA + 3, ARENA - 3);
+        if (!this.pointBlocked(x, z, 1.1)) break;
+      }
+
+      const bucket = kind + (isMedium ? 'M' : '');
+      const pool = this.pool[bucket] || (this.pool[bucket] = []);
+      let group = pool.pop();
+      if (!group) {
+        if (kind === 'toilet') {
+          group = isMedium ? createToiletMedium() : createToilet();
+        } else {
+          group = createCameraman(0, { hostile: true });
+          group.scale.multiplyScalar(0.62);
+        }
+        const blob = new THREE.Mesh(GEO.circle, M.blob);
+        blob.rotation.x = -Math.PI / 2;
+        const bs = isMedium ? 1.25 : 0.85;
+        blob.scale.set(bs, bs, bs);
+        blob.position.y = 0.02;
+        group.add(blob);
+      }
+      group.position.set(x, 0, z);
+      group.rotation.set(0, Math.random() * Math.PI * 2, 0);
+      group.scale.setScalar(kind === 'toilet' ? (isMedium ? 1.34 : 0.84) : 0.62);
+      group.visible = true;
+      const refs = group.userData.refs || {};
+      if (refs.head) refs.head.rotation.set(0, 0, 0);
+      if (refs.mouth) refs.mouth.scale.set(1, 1, 1);
+
+      this.scene.add(group);
+      const hp = isMedium
+        ? Math.round((32 + this.wave * 4 + pStage * 18) * 4.2 + 60)
+        : Math.round(32 + this.wave * 4 + pStage * 18);
+      const dmg = isMedium
+        ? +(9 + this.wave * 0.9 + pStage * 2.2).toFixed(1)
+        : +(6 + this.wave * 0.7 + pStage * 1.7).toFixed(1);
+      this.enemies.push({
+        group,
+        kind,
+        bucket,
+        medium: isMedium,
+        xp: isMedium ? 100 : null,
+        hp,
+        maxHp: hp,
+        speed: Math.min((isMedium ? 2.9 : 3.6) + pStage * 0.12, 4.4),
+        dmg,
+        radius: isMedium ? 0.74 : 0.48,
+        attackCd: 1 + Math.random(),
+        stun: 0,
+        dying: false,
+        dieT: 0,
+        seed: Math.random() * 10,
+        baseY: 0,
+        pushX: 0,
+        pushZ: 0,
+        refs
+      });
+
+      this.ringEffect(new THREE.Vector3(x, 0, z), isMedium ? 0xffa53d : (kind === 'toilet' ? 0x8a2c3a : 0x2b7f95), isMedium ? 3.4 : 2.2, isMedium ? 0.8 : 0.55);
+      if (!initial) AudioFX.spawn();
+    }
+
+    nearestEnemy(maxDist) {
+      let best = null;
+      let bestD = maxDist;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.dying) continue;
+        const d = Math.hypot(e.group.position.x - this.player.pos.x, e.group.position.z - this.player.pos.z);
+        if (d < bestD) {
+          bestD = d;
+          best = e;
+        }
+      }
+      return best;
+    }
+
+    updateEnemies(dt) {
+      const p = this.player;
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        const g = e.group;
+
+        if (e.dying) {
+          e.dieT -= dt;
+          g.rotation.x = Math.min(Math.PI / 2, g.rotation.x + dt * 3.4);
+          g.position.y = Math.max(-0.6, g.position.y - dt * 0.7);
+          if (e.dieT <= 0) {
+            this.scene.remove(g);
+            g.rotation.set(0, 0, 0);
+            const pool = this.pool[e.bucket || e.kind] || (this.pool[e.bucket || e.kind] = []);
+            if (pool.length < this.poolLimit) pool.push(g);
+            this.enemies.splice(i, 1);
+          }
+          continue;
+        }
+
+        const bob = Math.abs(Math.sin(this.time * 6 + e.seed)) * 0.06;
+        g.position.y = bob;
+
+        if (e.stun > 0) {
+          e.stun -= dt;
+          g.rotation.z = Math.sin(this.time * 40) * 0.05;
+          continue;
+        }
+        g.rotation.z *= 0.9;
+
+        const dx = p.pos.x - g.position.x;
+        const dz = p.pos.z - g.position.z;
+        const dist = Math.hypot(dx, dz) || 0.0001;
+        const dirX = dx / dist;
+        const dirZ = dz / dist;
+
+        e.attackCd -= dt;
+
+        if (dist > 1.85) {
+          let mx = dirX;
+          let mz = dirZ;
+          for (let j = 0; j < this.enemies.length; j++) {
+            const o = this.enemies[j];
+            if (o === e || o.dying) continue;
+            const ox = g.position.x - o.group.position.x;
+            const oz = g.position.z - o.group.position.z;
+            const od2 = ox * ox + oz * oz;
+            if (od2 > 0.001 && od2 < 1.7) {
+              const od = Math.sqrt(od2);
+              mx += (ox / od) * (1.3 - od) * 0.6;
+              mz += (oz / od) * (1.3 - od) * 0.6;
+            }
+          }
+          const len = Math.hypot(mx, mz) || 1;
+          mx /= len;
+          mz /= len;
+          const step = e.speed * dt;
+          g.position.x += (mx + e.pushX) * step;
+          g.position.z += (mz + e.pushZ) * step;
+        } else if (e.attackCd <= 0 && !p.dead) {
+          e.attackCd = 1.5;
+          this.damagePlayer(e.dmg, e);
+        }
+
+        e.pushX *= Math.pow(0.001, dt);
+        e.pushZ *= Math.pow(0.001, dt);
+        this.resolveCollisions(g.position, e.radius);
+
+        g.rotation.y = Math.atan2(dirX, dirZ);
+
+        const refs = e.refs;
+        if (refs.head) refs.head.rotation.z = Math.sin(this.time * 3 + e.seed) * 0.12;
+        if (refs.mouth && dist < 5) refs.mouth.scale.y = 1 + Math.sin(this.time * 9 + e.seed) * 0.18;
+        if (refs.legL) {
+          const sw = Math.sin(this.time * 8 + e.seed) * 0.5;
+          refs.legL.rotation.x = sw;
+          if (refs.legR) refs.legR.rotation.x = -sw;
+          if (refs.armL) refs.armL.rotation.x = -sw;
+          if (refs.armR) refs.armR.rotation.x = sw;
+        }
+      }
+    }
+
+    damagePlayer(dmg, source) {
+      const p = this.player;
+      if (p.dead || p.hurtT > 0) return;
+      p.hurtT = 0.7;
+      p.hp -= dmg;
+      p.regenT = 0;
+      this.shake = Math.max(this.shake, 0.32);
+      vignetteHit();
+      AudioFX.hurt();
+      if (source) {
+        const dx = p.pos.x - source.group.position.x;
+        const dz = p.pos.z - source.group.position.z;
+        const d = Math.hypot(dx, dz) || 1;
+        p.knock.set((dx / d) * 5, 0, (dz / d) * 5);
+      }
+      if (p.hp <= 0) {
+        p.hp = 0;
+        this.die();
+      }
+      this.updateHUD(true);
+    }
+
+    die() {
+      const p = this.player;
+      if (p.dead) return;
+      p.dead = true;
+      p.deaths += 1;
+      AudioFX.die();
+      if (p.group) {
+        p.group.rotation.z = -0.9;
+      }
+      const faction = (S.save && S.save.faction) || 'alliance';
+      const title = $('#death-title');
+      const desc = $('#death-desc');
+      if (title) title.textContent = faction === 'empire' ? '你被小型监控人拆了' : '你被马桶人啃了';
+      if (desc) desc.textContent = `本局击杀 ${p.kills} 只，掉 10% 经验返回基地。阶段不会掉。`;
+      saveNow(true);
+      setTimeout(() => {
+        if (!p.dead) return;
+        $('#death-overlay').classList.remove('hidden');
+      }, 650);
+    }
+
+    respawn() {
+      const p = this.player;
+      p.dead = false;
+      p.hp = Math.round(p.maxHp * 0.6);
+      p.xp = Math.floor(p.xp * 0.9);
+      p.pos.set(0, 0, 0);
+      p.knock.set(0, 0, 0);
+      p.hurtT = 2;
+      if (p.group) {
+        p.group.rotation.z = 0;
+        p.group.position.set(0, 0, 0);
+      }
+      this.camYaw = 0;
+      this.camPitch = 0.3;
+      $('#death-overlay').classList.add('hidden');
+      this.enemies.forEach((e) => {
+        const d = Math.hypot(e.group.position.x, e.group.position.z);
+        if (d < 12) {
+          const a = Math.random() * Math.PI * 2;
+          e.group.position.set(Math.cos(a) * 16, 0, Math.sin(a) * 16);
+        }
+      });
+      this.updateHUD(true);
+      toast('重新接入战场，监控信号恢复', 'good');
+      saveNow(true);
+    }
+
+    updateWaves(dt) {
+      if (this.inMatch) return;
+      this.waveTimer -= dt;
+      if (this.waveTimer <= 0) {
+        this.wave += 1;
+        this.waveTimer = 30;
+        toast(`第 ${this.wave} 波 · 敌方增援抵达`, 'bad');
+        AudioFX.spawn();
+      }
+
+      this.spawnTimer -= dt;
+      const stageBonus = this.player.stage >= 3 ? 4 : (this.player.stage === 2 ? 1 : 0);
+      const cap = Math.min(4 + Math.floor(this.wave * 1.4) + stageBonus, 17);
+      let alive = 0;
+      for (let i = 0; i < this.enemies.length; i++) if (!this.enemies[i].dying) alive++;
+      if (this.spawnTimer <= 0 && alive < cap) {
+        this.spawnEnemy();
+        this.spawnTimer = Math.max(1.2, 3.4 - this.wave * 0.14);
+      }
+    }
+
+    /* ---------- 相机 ---------- */
+    updateCamera(dt) {
+      const p = this.player;
+      const spider = this.currentRole() === 'cameraman' && p.stage >= 3;
+      const targetY = spider ? 1.75 : p.pos.y + 1.15 + p.stage * 0.18;
+      const zoom = spider ? 1.62 : 1;
+      const dist = this.camDist * zoom;
+      const cosP = Math.cos(this.camPitch);
+      const offX = Math.sin(this.camYaw) * cosP * dist;
+      const offY = Math.sin(this.camPitch) * dist + 0.6;
+      const offZ = Math.cos(this.camYaw) * cosP * dist;
+
+      const desired = new THREE.Vector3(p.pos.x + offX, targetY + offY, p.pos.z + offZ);
+      if (desired.y < 0.55) desired.y = 0.55;
+
+      const lerp = 1 - Math.pow(0.0008, dt);
+      this.camera.position.lerp(desired, lerp);
+
+      if (this.shake > 0.001) {
+        this.camera.position.x += (Math.random() - 0.5) * this.shake;
+        this.camera.position.y += (Math.random() - 0.5) * this.shake;
+        this.camera.position.z += (Math.random() - 0.5) * this.shake;
+        this.shake *= Math.pow(0.001, dt);
+      }
+
+      this.camera.lookAt(p.pos.x, targetY + 0.1, p.pos.z);
+
+      if (this.sun) {
+        this.sun.position.set(p.pos.x - 14, 24, p.pos.z + 12);
+        this.sun.target.position.set(p.pos.x, 0, p.pos.z);
+        this.sun.target.updateMatrixWorld();
+      }
+    }
+
+    /* ---------- 特效 ---------- */
+    ringEffect(pos, color, radius, dur) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+      const mesh = new THREE.Mesh(GEO.ring, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(pos.x, 0.07, pos.z);
+      mesh.scale.setScalar(0.4);
+      this.scene.add(mesh);
+      this.effects.push({ mesh, t: 0, dur, radius });
+    }
+
+    updateEffects(dt) {
+      for (let i = this.effects.length - 1; i >= 0; i--) {
+        const fx = this.effects[i];
+        fx.t += dt;
+        const k = fx.t / fx.dur;
+        const scale = 0.4 + k * fx.radius;
+        fx.mesh.scale.setScalar(scale);
+        fx.mesh.material.opacity = Math.max(0, (1 - k) * 0.9);
+        if (k >= 1) {
+          this.scene.remove(fx.mesh);
+          fx.mesh.material.dispose();
+          this.effects.splice(i, 1);
+        }
+      }
+    }
+
+    spawnParticles(pos, color, count, power) {
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
+        const m = new THREE.Mesh(GEO.box, mat);
+        m.scale.setScalar(0.05 + Math.random() * 0.07);
+        m.position.copy(pos);
+        this.scene.add(m);
+        const v = new THREE.Vector3(
+          (Math.random() - 0.5) * power,
+          Math.random() * power * 0.8,
+          (Math.random() - 0.5) * power
+        );
+        this.particles.push({ mesh: m, v, life: 0.45 + Math.random() * 0.45, maxLife: 0.9 });
+      }
+    }
+
+    updateParticles(dt) {
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const pt = this.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          this.scene.remove(pt.mesh);
+          pt.mesh.material.dispose();
+          this.particles.splice(i, 1);
+          continue;
+        }
+        if (!pt.smoke) pt.v.y -= 7 * dt;
+        pt.mesh.position.addScaledVector(pt.v, dt);
+        if (pt.grow) pt.mesh.scale.addScalar(dt * pt.grow);
+        else pt.mesh.rotation.x += dt * 4;
+        pt.mesh.material.opacity = Math.max(0, (pt.life / pt.maxLife) * (pt.smoke ? 0.5 : 1));
+      }
+    }
+
+    /* ---------- HUD ---------- */
+    updateHUD(force = false) {
+      const p = this.player;
+      const hpBar = $('#hud-hp');
+      const hpText = $('#hud-hp-text');
+      const xpBar = $('#hud-xp');
+      const xpText = $('#hud-xp-text');
+
+      if (hpBar) hpBar.style.width = `${clamp((p.hp / p.maxHp) * 100, 0, 100)}%`;
+      if (hpText) hpText.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
+
+      const curStage = this.currentStage();
+      const xpNext = curStage.xpNext;
+      if (xpBar) xpBar.style.width = xpNext ? `${clamp((p.xp / xpNext) * 100, 0, 100)}%` : '100%';
+      if (xpText) xpText.textContent = xpNext ? `${Math.floor(p.xp)} / ${xpNext} 能量` : 'MAX 完全体';
+
+      const waveEl = $('#hud-wave');
+      const killsEl = $('#hud-kills');
+      const timeEl = $('#hud-time');
+      if (waveEl) waveEl.textContent = this.wave;
+      if (killsEl) killsEl.textContent = p.kills;
+      if (timeEl) timeEl.textContent = fmtTime(this.sessionTime + this.playBase);
+
+      const cdEl = $('#skill-cd');
+      if (cdEl) {
+        const ratio = p.skillCd / SKILL_CD;
+        cdEl.style.setProperty('--p', ratio.toFixed(3));
+        cdEl.classList.toggle('active', p.skillCd > 0);
+      }
+
+      if (force) this.updateStageUI();
+      this.updateMultiplayerUI();
+    }
+
+    /* ---------- 渲染 / 尺寸 ---------- */
+    render() {
+      this.renderer.render(this.scene, this.camera);
+    }
+
+    resize() {
+      const w = this.canvas.clientWidth || window.innerWidth;
+      const h = this.canvas.clientHeight || window.innerHeight;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /* ==================== 泰坦电视 2.5 动态屏幕 ==================== */
+  function drawTvScreen(tv) {
+    const { ctx, canvas, tex } = tv;
+    const w = canvas.width;
+    const h = canvas.height;
+    tv.mode = (tv.mode + 1) % 5;
+
+    if (tv.mode === 0) {
+      // 强干扰雪花
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const v = Math.random() * 255;
+        d[i] = v * 0.5;
+        d[i + 1] = v * 0.9;
+        d[i + 2] = v;
+        d[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    } else if (tv.mode <= 2) {
+      // 锁定目标界面
+      ctx.fillStyle = '#04121c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#4fe3ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, 22 + tv.mode * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = 'rgba(79,227,255,0.22)';
+      const y = (Date.now() / 7) % h;
+      ctx.fillRect(0, y, w, 3);
+      ctx.fillStyle = '#9ff4ff';
+      ctx.font = 'bold 20px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('TV 2.5', w / 2, h - 14);
+    } else if (tv.mode === 3) {
+      // 信号告警
+      ctx.fillStyle = '#150409';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ff4157';
+      ctx.fillRect(0, h / 2 - 4, w, 8);
+      ctx.fillStyle = '#ffd7db';
+      ctx.font = 'bold 18px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('SIGNAL LOCKED', w / 2, h / 2 - 20);
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText('TV-TITAN 2.5', w / 2, h / 2 + 28);
+    } else {
+      // 彩条 + 扫描线
+      ctx.fillStyle = '#050a12';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? 'rgba(79,227,255,0.55)' : 'rgba(169,112,255,0.55)';
+        ctx.fillRect(i * (w / 8), 0, w / 16, h);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      for (let yy = 0; yy < h; yy += 4) ctx.fillRect(0, yy, w, 1.5);
+    }
+    tex.needsUpdate = true;
+  }
+
+  /* ==================== 工具：文字精灵 / 随机 ==================== */
+  function makeTextSprite(text) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.font = 'bold 46px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(79,227,255,0.9)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#8fefff';
+    ctx.fillText(text, 256, 64);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 }));
+    sprite.scale.set(5.4, 1.35, 1);
+    return sprite;
+  }
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ==================== DOM 特效 ==================== */
+  function flashScreen() {
+    const el = $('#flash');
+    if (!el) return;
+    el.classList.remove('on');
+    void el.offsetWidth;
+    el.classList.add('on');
+    setTimeout(() => el.classList.remove('on'), 460);
+  }
+
+  function vignetteHit() {
+    const el = $('#vignette');
+    if (!el) return;
+    el.classList.add('on');
+    setTimeout(() => el.classList.remove('on'), 220);
+  }
+
+  /* ==================== 弹窗 ==================== */
+  function showModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('hidden');
+    if (S.game) S.game.refreshPauseState();
+  }
+
+  function hideModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.add('hidden');
+    if (S.game) {
+      if (id === 'modal-evolve') S.game.evolving = false;
+      if (id === 'modal-branch' && S.game.player && S.game.player.stage === 2) {
+        S.game.evolving = false;
+        S.game.branchDefer = 2.5; // 关掉分支弹窗后稍后再提醒，不卡死
+      }
+      S.game.refreshPauseState();
+    }
+  }
+
+  // 画质档
+  Game.prototype.applyQuality = function (q) {
+    const preset = QUALITY[q] || QUALITY.high;
+    this.quality = QUALITY[q] ? q : 'high';
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pr));
+    this.renderer.shadowMap.enabled = !!preset.shadow;
+    if (this.sun) {
+      this.sun.castShadow = !!preset.shadow;
+      const size = preset.shadowSize;
+      if (this.sun.shadow.mapSize.width !== size) {
+        this.sun.shadow.mapSize.set(size, size);
+        if (this.sun.shadow.map) {
+          this.sun.shadow.map.dispose();
+          this.sun.shadow.map = null;
+        }
+      }
+    }
+    if (this.scene && this.scene.fog) this.scene.fog.far = preset.fogFar;
+    const btn = document.getElementById('btn-quality');
+    if (btn) btn.textContent = preset.label;
+    if (this.canvas && this.camera) this.resize();
+  };
+
+  Game.prototype.cycleQuality = function () {
+    const order = ['high', 'balanced', 'low'];
+    const next = order[(order.indexOf(this.quality) + 1) % order.length];
+    S.quality = next;
+    try { localStorage.setItem('sk_quality', next); } catch (e) { /* ignore */ }
+    this.applyQuality(next);
+    AudioFX.ui();
+    toast(`画质已切换：${QUALITY[next].label}（${next === 'high' ? '最高清晰度' : next === 'balanced' ? '清晰与帧率平衡' : '优先帧率与省电'}）`, '');
+  };
+
+  // 泰坦动态细节：电视干扰屏 / 核心闪烁 / 推进器 / 超战损火花与黑烟
+
+  /* ==================== 联机 / 特殊点 / 管理员扩展 ==================== */
+  function lerpAngleG(a, b, t) {
+    let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    return a + d * t;
+  }
+
+  function makeRemoteLabel(name, faction, role, stage) {
+    const cv = document.createElement('canvas');
+    cv.width = 512; cv.height = 140;
+    const c = cv.getContext('2d');
+    const ally = (faction || 'alliance') !== 'empire';
+    const col = ally ? '#7fe9ff' : '#ffd98a';
+    c.font = '900 50px "Noto Sans SC", "PingFang SC", sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 10; c.strokeStyle = 'rgba(0,0,0,0.75)';
+    const nm = String(name || '玩家').slice(0, 12);
+    c.strokeText(nm, 256, 48); c.fillStyle = col; c.fillText(nm, 256, 48);
+    c.font = '700 26px "Noto Sans SC", "PingFang SC", sans-serif';
+    const sub = (ally ? '联盟' : '帝国') + ' · ' + stageName(stage, role);
+    c.strokeText(sub, 256, 100); c.fillStyle = 'rgba(230,241,251,0.9)'; c.fillText(sub, 256, 100);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(4.2, 1.15, 1);
+    sp.renderOrder = 20;
+    return sp;
+  }
+
+  function updateMatchPill(g) {
+    const pill = $('#match-pill');
+    if (!pill) return;
+    if (!g || !g.inMatch || !g.match) { pill.classList.add('hidden'); return; }
+    const m = g.match;
+    const left = Math.max(0, Math.ceil(((m.endsAt || 0) - Date.now()) / 1000));
+    const mm = String(Math.floor(left / 60)).padStart(2, '0');
+    const ss = String(left % 60).padStart(2, '0');
+    pill.textContent = `${m.mode || '1v1'} · 蓝队 ${m.scoreA || 0} : ${m.scoreB || 0} 红队 · 先 ${m.killsToWin || 3} 杀 · ${mm}:${ss}`;
+    pill.classList.remove('hidden');
+  }
+
+  Game.prototype.initMultiplayerScene = function () {
+    this.remotePlayers = new Map();
+    this.remotesGroup = new THREE.Group();
+    this.scene.add(this.remotesGroup);
+    this.projectiles = [];
+    this.pvpEnabled = (function () { try { return localStorage.getItem('sk_pvp') !== '0'; } catch (e) { return true; } })();
+    this.match = null;
+    this.inMatch = false;
+    this.buffUntil = 0;
+    this.specialReadyUntil = 0;
+    this.specialHits = 0;
+    this.testModel = null;
+    this.remoteMissT = 0;
+    this.buildSpecialTerminal();
+  };
+
+  /* 地图左上角特殊点（-X / -Z 角落）：仅小型音响人可激活 */
+  Game.prototype.buildSpecialTerminal = function () {
+    const sx = -ARENA + 4.4, sz = -ARENA + 4.4;
+    // 清掉角落附近碰撞体，保证特殊点可到达
+    this.colliders = (this.colliders || []).filter((c) => {
+      const cx = Math.max(c.minX, Math.min(sx, c.maxX));
+      const cz = Math.max(c.minZ, Math.min(sz, c.maxZ));
+      return Math.hypot(sx - cx, sz - cz) > 4.2;
+    });
+    const g = new THREE.Group();
+    const dark = new THREE.MeshStandardMaterial({ color: 0x181d26, roughness: 0.55, metalness: 0.6 });
+    const armor = new THREE.MeshStandardMaterial({ color: 0x39424f, roughness: 0.4, metalness: 0.75 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffc857, roughness: 0.35, metalness: 0.8, emissive: 0x5a3a00, emissiveIntensity: 0.6 });
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0x2a7f96, transparent: true, opacity: 0.8 });
+    const cyan = new THREE.MeshBasicMaterial({ color: 0x4fe3ff });
+
+    addCyl(g, 1.15, 0.26, 0, 0.13, 0, dark);
+    addCyl(g, 0.82, 0.34, 0, 0.42, 0, armor);
+    addBox(g, 1.6, 1.7, 0.56, 0, 1.4, 0, dark);
+    const screen = addBox(g, 1.24, 0.94, 0.07, 0, 1.52, 0.3, screenMat);
+    addBox(g, 1.36, 0.12, 0.26, 0, 2.32, 0.02, gold);
+    addBox(g, 0.14, 0.12, 0.12, -0.62, 0.78, 0.3, cyan);
+    addBox(g, 0.14, 0.12, 0.12, 0.62, 0.78, 0.3, cyan);
+    addCyl(g, 0.05, 0.86, 0.55, 2.7, -0.12, gold);
+    addSphere(g, 0.13, 0.55, 3.15, -0.12, new THREE.MeshBasicMaterial({ color: 0xff5a5a }));
+
+    const label = makeTextSprite('旧终端 // OFFLINE');
+    label.position.set(0, 3.85, 0);
+    label.scale.set(4.4, 1.1, 1);
+    g.add(label);
+
+    g.position.set(sx, 0, sz);
+    g.rotation.y = Math.PI * 0.25;
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    this.scene.add(g);
+    this.specialPoint = { group: g, x: sx, z: sz, screenMat };
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.15, 48),
+      new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(sx, 0.04, sz);
+    this.scene.add(ring);
+    this.specialRing = ring;
+  };
+
+  Game.prototype.specialPointInRange = function () {
+    const sp = this.specialPoint;
+    if (!sp) return false;
+    const p = this.player;
+    return Math.hypot(p.pos.x - sp.x, p.pos.z - sp.z) <= 3.6;
+  };
+
+  /* 只有小型音响人（stage 0）能打特殊点；10 下后 30 秒窗口 */
+  Game.prototype.hitSpecialPoint = function () {
+    if (!this.specialPointInRange()) return false;
+    const p = this.player;
+    if (this.role !== 'speakerman' || p.stage !== 0) {
+      if (this.time - (this._spWarnT || -9) > 2.5) {
+        this._spWarnT = this.time;
+        toast('特殊点只响应「小型音响人」的攻击', 'bad');
+      }
+      return true;
+    }
+    const sp = this.specialPoint;
+    this.specialHits += 1;
+    const hits = this.specialHits;
+    if (sp.screenMat) sp.screenMat.color.setHex(hits >= 10 ? 0xffc857 : 0xff9f43);
+    this.ringEffect(new THREE.Vector3(sp.x, 1.3, sp.z), hits >= 10 ? 0xffc857 : 0xff9f43, 2.6, 0.4);
+    this.spawnParticles(new THREE.Vector3(sp.x, 1.6, sp.z), 0xffc857, 9, 3.2);
+    flashScreen();
+    AudioFX.hit();
+    if (hits >= 10) {
+      this.specialHits = 0;
+      this.specialReadyUntil = this.time + 30;
+      toast('特殊点已打满 10 下！30 秒内使用任意技能开启管理员入口', 'good');
+    } else {
+      toast(`特殊点受击 ${hits} / 10`, '');
+    }
+    return true;
+  };
+
+  /* 30 秒窗口内用技能（或攻击）→ 才显示左上角管理员密码输入框 */
+  Game.prototype.tryOpenAdminGate = function () {
+    if (!(this.specialReadyUntil > this.time)) return false;
+    const p = this.player;
+    if (this.role !== 'speakerman' || p.stage !== 0) return false;
+    this.specialReadyUntil = 0;
+    const sp = this.specialPoint;
+    if (sp && sp.screenMat) sp.screenMat.color.setHex(0x4fe3ff);
+    this.ringEffect(new THREE.Vector3(sp.x, 1.4, sp.z), 0xffc857, 5, 0.8);
+    if (typeof unlockAdminGate === 'function') unlockAdminGate();
+    return true;
+  };
+
+  Game.prototype.updateSpecialPoint = function (dt) {
+    const sp = this.specialPoint;
+    if (!sp) return;
+    const ready = this.specialReadyUntil > this.time;
+    if (sp.screenMat) sp.screenMat.opacity = 0.72 + Math.sin(this.time * (ready ? 12 : 4)) * 0.22;
+    if (this.specialRing) {
+      this.specialRing.rotation.z += dt * 0.6;
+      this.specialRing.material.opacity = ready ? (0.55 + Math.sin(this.time * 10) * 0.3) : 0.45;
+      this.specialRing.material.color.setHex(ready ? 0xffc857 : 0xff9f43);
+    }
+  };
+
+  /* 蜘蛛监控人远程主炮 */
+  Game.prototype.fireSpiderShot = function () {
+    const p = this.player;
+    const dir = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    let best = null, bestD = 24;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const d = Math.hypot(e.group.position.x - p.pos.x, e.group.position.z - p.pos.z);
+      if (d < bestD && d > 0.7) { bestD = d; best = e.group.position; }
+    }
+    if (best) {
+      dir.set(best.x - p.pos.x, 0, best.z - p.pos.z).normalize();
+      p.targetYaw = Math.atan2(dir.x, dir.z);
+      p.yaw = p.targetYaw;
+    }
+    const mat = new THREE.MeshBasicMaterial({ color: 0x4fe3ff });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), mat);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.35 }));
+    halo.scale.setScalar(2.3);
+    mesh.add(halo);
+    mesh.position.set(p.pos.x + dir.x * 1.3, 1.55, p.pos.z + dir.z * 1.3);
+    this.scene.add(mesh);
+    this.projectiles.push({ mesh, dir, speed: 38, life: 0.95, dmg: Math.max(6, Math.round(p.dmg * 0.95)), remoteTry: new Set() });
+    this.ringEffect(new THREE.Vector3(mesh.position.x, 1.55, mesh.position.z), 0x4fe3ff, 2.0, 0.28);
+    AudioFX.hit();
+  };
+
+  Game.prototype.updateProjectiles = function (dt) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.life -= dt;
+      pr.mesh.position.addScaledVector(pr.dir, pr.speed * dt);
+      let dead = pr.life <= 0 || Math.abs(pr.mesh.position.x) > ARENA + 4 || Math.abs(pr.mesh.position.z) > ARENA + 4;
+      let hit = false;
+      if (!dead) {
+        for (let j = 0; j < this.enemies.length; j++) {
+          const e = this.enemies[j];
+          if (e.dying) continue;
+          const d = Math.hypot(e.group.position.x - pr.mesh.position.x, e.group.position.z - pr.mesh.position.z);
+          if (d < (e.radius || 0.5) + 0.85) {
+            this.hitEnemy(e, pr.dmg, pr.dir.x, pr.dir.z);
+            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), 0x4fe3ff, 10, 3);
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (!dead && !hit && this.remotePlayers && this.remotePlayers.size) {
+        for (const [id, r] of this.remotePlayers) {
+          if (pr.remoteTry.has(id)) continue;
+          if (!this.remotePvpEligible(r.data)) continue;
+          const rtx = r.targetX != null ? r.targetX : r.x;
+          const rtz = r.targetZ != null ? r.targetZ : r.z;
+          const d = Math.hypot(rtx - pr.mesh.position.x, rtz - pr.mesh.position.z);
+          if (d < 1.3) {
+            pr.remoteTry.add(id);
+            if (typeof MP !== 'undefined') MP.sendPvpHit(id, pr.dmg, 'spiderShot');
+            this.spawnParticles(new THREE.Vector3(pr.mesh.position.x, 1.3, pr.mesh.position.z), 0x4fe3ff, 8, 2.5);
+          }
+        }
+      }
+      if (dead || hit) {
+        this.scene.remove(pr.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  };
+
+  Game.prototype.remotePvpEligible = function (pl) {
+    if (!pl || !this.pvpEnabled || !pl.pvp) return false;
+    const myId = S.account && S.account.id;
+    if (this.inMatch && this.match) {
+      const myTeam = this.match.team || ((this.match.members || []).find((m) => m.id === myId) || {}).team;
+      const th = (this.match.members || []).find((m) => m.id === pl.id) || {};
+      if (!th.team || th.team === myTeam) return false;
+      return true;
+    }
+    const myFaction = (S.save && S.save.faction) || 'alliance';
+    if ((pl.faction || 'alliance') === myFaction && (Number(pl.stage) || 0) < 3) return false;
+    return true;
+  };
+
+  Game.prototype.hitRemoteMelee = function () {
+    if (!this.remotePlayers || !this.remotePlayers.size) return;
+    const p = this.player;
+    const range = 2.6 + p.stage * 0.5;
+    for (const [id, r] of this.remotePlayers) {
+      if (!this.remotePvpEligible(r.data)) continue;
+      const tx = r.targetX != null ? r.targetX : r.x;
+      const tz = r.targetZ != null ? r.targetZ : r.z;
+      const dx = tx - p.pos.x, dz = tz - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > range) continue;
+      const toAng = Math.atan2(dx, dz);
+      const diff = Math.abs(Math.atan2(Math.sin(toAng - p.yaw), Math.cos(toAng - p.yaw)));
+      if (diff > 1.15) continue;
+      if (typeof MP !== 'undefined') MP.sendPvpHit(id, p.dmg, 'melee');
+    }
+  };
+
+  Game.prototype.hitRemoteSkill = function (radius) {
+    if (!this.remotePlayers || !this.remotePlayers.size) return;
+    const p = this.player;
+    for (const [id, r] of this.remotePlayers) {
+      if (!this.remotePvpEligible(r.data)) continue;
+      const tx = r.targetX != null ? r.targetX : r.x;
+      const tz = r.targetZ != null ? r.targetZ : r.z;
+      const d = Math.hypot(tx - p.pos.x, tz - p.pos.z);
+      if (d > radius) continue;
+      if (typeof MP !== 'undefined') MP.sendPvpHit(id, 16 + p.stage * 10, 'skill');
+    }
+  };
+
+  Game.prototype.makeRemoteGroup = function (pl) {
+    const role = pl.role === 'speakerman' ? 'speakerman' : 'cameraman';
+    const st = Math.max(0, Math.min(maxStageOf(role), Number(pl.stage) || 0));
+    let g;
+    if (role === 'speakerman') g = createSpeakerman(st);
+    else if (st >= 3) g = createSpiderCameraman();
+    else g = createCameraman(st);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    const label = makeRemoteLabel(pl.name, pl.faction, role, st);
+    let labelY = st === 2 ? 3.0 : 2.35;
+    if (role === 'cameraman' && st >= 3) labelY = 3.7;
+    if (role === 'speakerman' && st === 2) labelY = 3.2;
+    label.position.y = labelY;
+    g.add(label);
+    return g;
+  };
+
+  Game.prototype.syncRemotePlayers = function (list) {
+    const now = this.time;
+    const seen = new Set();
+    (list || []).forEach((pl) => {
+      if (!pl || !pl.id) return;
+      seen.add(pl.id);
+      const pos = pl.pos || { x: 0, z: 0 };
+      const x = Math.max(-ARENA, Math.min(ARENA, Number(pos.x) || 0));
+      const z = Math.max(-ARENA, Math.min(ARENA, Number(pos.z) || 0));
+      let r = this.remotePlayers.get(pl.id);
+      const sig = `${pl.role}|${pl.stage}|${pl.name}|${pl.faction}`;
+      if (r && r.sig !== sig) {
+        this.remotesGroup.remove(r.group);
+        this.remotePlayers.delete(pl.id);
+        r = null;
+      }
+      if (!r) {
+        const group = this.makeRemoteGroup(pl);
+        group.position.set(x, 0, z);
+        group.rotation.y = Number(pl.yaw) || 0;
+        this.remotesGroup.add(group);
+        r = {
+          group, sig, data: pl, x, z, yaw: Number(pl.yaw) || 0,
+          targetX: x, targetZ: z, targetYaw: Number(pl.yaw) || 0,
+          lastSeen: now, walkT: 0, moving: false
+        };
+        this.remotePlayers.set(pl.id, r);
+      } else {
+        r.data = pl;
+        r.targetX = x; r.targetZ = z;
+        r.targetYaw = Number(pl.yaw) || 0;
+        r.lastSeen = now;
+      }
+    });
+    for (const [id, r] of this.remotePlayers) {
+      if (!seen.has(id) && now - r.lastSeen > 1.8) {
+        this.remotesGroup.remove(r.group);
+        this.remotePlayers.delete(id);
+      }
+    }
+  };
+
+  Game.prototype.updateRemotePlayers = function (dt) {
+    if (!this.remotePlayers) return;
+    this.remotePlayers.forEach((r) => {
+      const dx = r.targetX - r.x, dz = r.targetZ - r.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.06) {
+        const k = 1 - Math.pow(0.0004, dt);
+        r.x += dx * k; r.z += dz * k;
+        r.walkT += dt * 6; r.moving = true;
+      } else { r.moving = false; r.walkT += dt * 0.25; }
+      r.yaw = lerpAngleG(r.yaw, r.targetYaw, 1 - Math.pow(0.0004, dt));
+      r.group.position.set(r.x, Math.abs(Math.sin(r.walkT)) * 0.03, r.z);
+      r.group.rotation.y = r.yaw;
+      const refs = r.group.userData.refs;
+      if (refs) {
+        if (refs.spiderLegs) {
+          const amp = r.moving ? 1 : 0.12;
+          refs.spiderLegs.forEach((l) => {
+            l.root.rotation.y = l.baseAng + Math.sin(r.walkT * 2 + l.phase) * 0.18 * amp;
+            l.thigh.rotation.z = l.kneeUp + Math.sin(r.walkT * 2 + l.phase + 1.5) * 0.08 * amp;
+          });
+        } else {
+          const sw = Math.sin(r.walkT * 2) * (r.moving ? 0.5 : 0.03);
+          if (refs.legL) refs.legL.rotation.x = sw;
+          if (refs.legR) refs.legR.rotation.x = -sw;
+          if (refs.armL) refs.armL.rotation.x = -sw * 0.85;
+          if (refs.armR) refs.armR.rotation.x = sw * 0.85;
+        }
+        if (refs.head) refs.head.rotation.y = Math.sin(r.walkT * 0.7) * 0.08;
+        if (refs.wave) { refs.wave.scale.setScalar(1); if (refs.wave.material) refs.wave.material.opacity = 0.0; }
+      }
+    });
+  };
+
+  /* 处理 /api/sync 返回的整包数据 */
+  Game.prototype.applySync = function (res) {
+    if (!res || !res.ok) return;
+    S.onlineCount = res.online || 0;
+    const oc = $('#online-count'); if (oc) oc.textContent = String(S.onlineCount);
+    const co = $('#chat-online'); if (co) co.textContent = `在线 ${S.onlineCount}`;
+    if (typeof MP !== 'undefined') {
+      MP.queue = res.queue || null;
+      if (res.chat && res.chat.length) MP.onChat(res.chat);
+      MP.updateMatchUI();
+    }
+    if (res.match) {
+      const old = this.match || {};
+      this.match = {
+        id: res.match.id, mode: res.match.mode, team: res.match.team || old.team,
+        killsToWin: res.match.killsToWin, endsAt: res.match.endsAt,
+        members: res.match.members || old.members || [],
+        scoreA: res.match.scoreA || 0, scoreB: res.match.scoreB || 0
+      };
+      this.inMatch = true;
+    } else if (this.inMatch && !(res.events || []).some((e) => e.type === 'matchStart')) {
+      const ending = (res.events || []).some((e) => e.type === 'matchEnd');
+      if (!ending) { this.inMatch = false; this.match = null; }
+    }
+    (res.events || []).forEach((ev) => this.handleServerEvent(ev));
+    updateMatchPill(this);
+    this.syncRemotePlayers(res.players || []);
+  };
+
+  Game.prototype.handleServerEvent = function (ev) {
+    if (!ev || !ev.type) return;
+    const p = this.player;
+    if (ev.type === 'matchStart') {
+      this.inMatch = true;
+      this.match = {
+        id: ev.matchId, mode: ev.mode, team: ev.team, killsToWin: ev.killsToWin,
+        endsAt: ev.endsAt, members: ev.members || [], scoreA: 0, scoreB: 0
+      };
+      // 对局中马桶人暂停刷新：清空当前本地敌人
+      this.enemies.forEach((e) => this.scene.remove(e.group));
+      this.enemies.length = 0;
+      if (ev.spawn) { p.pos.set(ev.spawn.x, 0, ev.spawn.z); p.knock.set(0, 0, 0); }
+      p.yaw = p.targetYaw = ev.team === 'A' ? Math.PI : 0;
+      this.camYaw = (ev.team === 'A' ? Math.PI : 0) + Math.PI;
+      p.hp = p.maxHp; p.dead = false;
+      hideModal('modal-match');
+      toast(`匹配成功！${ev.mode} · 你是${ev.team === 'A' ? '蓝队' : '红队'} · 先拿 ${ev.killsToWin} 杀获胜`, 'good');
+      flashScreen(); AudioFX.evolve();
+    } else if (ev.type === 'matchEnd') {
+      this.inMatch = false; this.match = null;
+      this.enemies.forEach((e) => this.scene.remove(e.group));
+      this.enemies.length = 0;
+      p.pos.set(0, 0, 0); p.knock.set(0, 0, 0); p.hp = p.maxHp; p.dead = false;
+      for (let i = 0; i < 2; i++) this.spawnEnemy(true);
+      toast(ev.win ? `对局胜利！比分 ${ev.scoreA} : ${ev.scoreB}` : `对局结束 · 比分 ${ev.scoreA} : ${ev.scoreB}`, ev.win ? 'good' : '');
+      flashScreen();
+    } else if (ev.type === 'pvpDamage') {
+      p.hp = Math.max(0, p.hp - (Number(ev.dmg) || 0));
+      p.hurtT = 0.6; p.regenT = 0;
+      vignetteHit(); AudioFX.hurt();
+      this.shake = Math.max(this.shake || 0, 0.28);
+      this.updateHUD(true);
+    } else if (ev.type === 'pvpDied') {
+      p.xp = 0;
+      p.hp = p.maxHp; p.dead = false; p.knock.set(0, 0, 0);
+      if (ev.respawn) p.pos.set(ev.respawn.x, 0, ev.respawn.z);
+      this.ringEffect(p.pos.clone(), 0xff4157, 7.5, 0.8);
+      flashScreen(); AudioFX.die();
+      toast(`你被 ${ev.byName} 击杀，${ev.stolen} 能量被夺走`, 'bad');
+      this.updateHUD(true);
+    } else if (ev.type === 'pvpKill') {
+      p.xp += Number(ev.stolen) || 0;
+      this.ringEffect(p.pos.clone(), 0xffc857, 8.5, 0.85);
+      toast(`击杀 ${ev.victimName} · 夺取 +${ev.stolen} 能量`, 'good');
+      AudioFX.evolve();
+      this.updateHUD(true);
+    }
+  };
+
+  /* 管理员测试新角色：仅本机预览，不存档 */
+  Game.prototype.setTestModel = function (kind) {
+    const p = this.player;
+    if (p.group) this.scene.remove(p.group);
+    let g = null;
+    if (kind && kind !== 'reset') {
+      if (kind === 'titanMonitor') g = createTitanMonitor();
+      else if (kind === 'titanTV') g = createTitanTV();
+      else if (kind === 'titanDamaged') g = createTitanDamaged();
+      else if (kind === 'spider') g = createSpiderCameraman();
+      else if (kind === 'cam2') g = createCameraman(2);
+      else if (kind === 'spk2') g = createSpeakerman(2);
+      else if (kind === 'toiletMedium') g = createToiletMedium();
+    }
+    if (!g) {
+      this.testModel = null;
+      this.buildPlayerModel(p.stage);
+      toast('已恢复你真实的角色模型', 'good');
+      return;
+    }
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    g.position.copy(p.pos);
+    g.rotation.y = p.yaw;
+    this.scene.add(g);
+    p.group = g;
+    p.refs = g.userData.refs || {};
+    this.testModel = kind;
+    toast(`测试模型：${TEST_ROLE_NAMES[kind] || kind}（仅本机预览，不存档）`, 'good');
+  };
+
+  const TEST_ROLE_NAMES = {
+    titanMonitor: '泰坦监控人3.0 初代', titanTV: '泰坦电视2.5', titanDamaged: '泰坦监控2.5 超战损',
+    spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', toiletMedium: '中型马桶人（敌方模型）'
+  };
+
+  Game.prototype.updateMultiplayerUI = function () {
+    const now = Date.now();
+    const buff = $('#buff-pill');
+    if (buff) {
+      if (this.buffUntil > now) {
+        const left = Math.ceil((this.buffUntil - now) / 1000);
+        buff.textContent = `⚡ 2×能量 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+        buff.classList.remove('hidden');
+      } else buff.classList.add('hidden');
+    }
+    if (this.inMatch) updateMatchPill(this);
+    const pvpBtn = $('#btn-pvp');
+    if (pvpBtn) {
+      pvpBtn.classList.toggle('pvp-off', !this.pvpEnabled);
+      pvpBtn.title = this.pvpEnabled ? '和敌人玩家打架：开启（点击关闭）' : '和敌人玩家打架：关闭（点击开启）';
+    }
+  };
+
+  Game.prototype.updateTitanVisuals = function (dt) {
+    const p = this.player;
+    const refs = p.refs;
+    if (!refs) return;
+
+    if (refs.eyeMat) {
+      refs.eyeMat.emissiveIntensity = 2.1 + Math.sin(this.time * 5.2) * 0.5 + Math.random() * 0.25;
+    }
+
+    if (refs.tv) {
+      refs.tv.t -= dt;
+      if (refs.tv.t <= 0) {
+        refs.tv.t = 0.09;
+        drawTvScreen(refs.tv);
+      }
+    }
+
+    if (refs.coreMat) {
+      const flick = 0.7 + Math.sin(this.time * 17) * 0.35 + Math.random() * 0.45;
+      refs.coreMat.emissiveIntensity = Math.max(0.15, flick * 1.35);
+      if (refs.eyeMat) refs.eyeMat.emissiveIntensity = Math.max(0.1, 0.9 + Math.sin(this.time * 23) * 0.5 + Math.random() * 0.5);
+    }
+
+    if (refs.thrusters && refs.thrusters.length) {
+      refs.thrusters.forEach((j, i) => {
+        const base = p.stage >= 4 ? 0.24 : 0.5;
+        j.scale.y = base * (0.8 + Math.sin(this.time * 24 + i * 1.7) * 0.22 + Math.random() * 0.14);
+      });
+    }
+
+    if (p.stage >= 4) {
+      this.fxTimer = (this.fxTimer || 0) - dt;
+      if (this.fxTimer <= 0 && this.particles.length < 120) {
+        this.fxTimer = 0.2;
+        const preset = QUALITY[this.quality] || QUALITY.high;
+        if (refs.sparks && refs.sparks.length) {
+          const sp = new THREE.Vector3();
+          refs.sparks[0].getWorldPosition(sp);
+          this.spawnParticles(sp, 0xffc46b, Math.max(2, Math.round(5 * preset.particles)), 3.4);
+        }
+        if (refs.core) {
+          const c = new THREE.Vector3();
+          refs.core.getWorldPosition(c);
+          this.spawnSmoke(c, 1);
+        }
+      }
+    }
+  };
+
+  Game.prototype.spawnSmoke = function (pos, count) {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x2b2f36, transparent: true, opacity: 0.45, depthWrite: false });
+      const m = new THREE.Mesh(GEO.sphere, mat);
+      m.scale.setScalar(0.22 + Math.random() * 0.18);
+      m.position.copy(pos);
+      this.scene.add(m);
+      this.particles.push({
+        mesh: m,
+        v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.2 + Math.random() * 0.8, (Math.random() - 0.5) * 0.6),
+        life: 0.8 + Math.random() * 0.5,
+        maxLife: 1.3,
+        smoke: true,
+        grow: 1.1
+      });
+    }
+  };
+
+  // 挂到原型上（避免类被压缩时丢失）
+  Game.prototype.refreshPauseState = function () {
+    const modalOpen = $$('.modal').some((m) => !m.classList.contains('hidden'));
+    this.uiPaused = modalOpen || this.evolving;
+  };
+
+  /* ==================== 屏幕切换 ==================== */
+  function showScreen(name) {
+    $$('.screen').forEach((s) => s.classList.remove('active'));
+    const el = document.getElementById(`screen-${name}`);
+    if (el) el.classList.add('active');
+    S.screen = name;
+    if (name !== 'game') {
+      Music.stop();
+      if (typeof MP !== 'undefined' && MP.stop) MP.stop();
+    }
+    if (name !== 'role') Preview.stop();
+    if (name === 'game' && S.game) setTimeout(() => S.game.resize(), 30);
+    window.scrollTo(0, 0);
+  }
+
+
+  /* ==================== 联机轮询 / 聊天 / 匹配 / 管理员控制台 ==================== */
+  function escH(x) {
+    return String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  const MP = {
+    enabled: false, timer: null, polling: false,
+    lastChatId: 0, queue: null, adminKey: '', adminTab: 'players',
+    chatOpen: false, unread: 0, matchOpen: false,
+    hitCd: new Map(), warnAt: 0, trafficTimer: null, pollingChat: false,
+    centerCount: 0, centerFirstAt: 0, centerPillTimer: null,
+    gateExpireAt: 0, gateTimer: null,
+
+    start() {
+      if (S.mode !== 'online' || !S.token) return;
+      this.enabled = true;
+      this.lastChatId = 0;
+      this.unread = 0;
+      this.hitCd.clear();
+      const ub = $('#chat-unread'); if (ub) { ub.classList.add('hidden'); ub.textContent = '0'; }
+      const log = $('#chat-log'); if (log) log.innerHTML = '';
+      clearInterval(this.timer);
+      this.timer = setInterval(() => this.poll(), 650);
+      this.poll();
+    },
+    stop() {
+      this.enabled = false;
+      clearInterval(this.timer); this.timer = null;
+      clearInterval(this.trafficTimer); this.trafficTimer = null;
+      this.queue = null;
+    },
+
+    async poll() {
+      if (!this.enabled || this.polling || !S.token || S.banned || S.kicked) return;
+      const g = S.game;
+      if (!g || S.screen !== 'game') return;
+      const p = g.player;
+      this.polling = true;
+      try {
+        const res = await Net.sync({
+          role: g.currentRole(), stage: p.stage,
+          faction: (S.save && S.save.faction) || 'alliance',
+          pos: { x: +p.pos.x.toFixed(2), z: +p.pos.z.toFixed(2) },
+          yaw: +p.yaw.toFixed(2),
+          hp: Math.max(0, Math.ceil(p.hp)), maxHp: p.maxHp,
+          energy: Math.max(0, Math.floor(p.xp)),
+          pvp: !!g.pvpEnabled,
+          mode: g.inMatch ? 'match' : 'solo',
+          chatSince: this.lastChatId
+        });
+        if (res && res.ok) {
+          g.applySync(res);
+          setSync('ok', `在线 · ${res.online || 1} 人`);
+          const dot = $('#sync-dot'); if (dot) dot.className = 'dot';
+        } else if (res && res.status === 401) {
+          setSync('fail', '登录已过期，请重新登录');
+        }
+      } catch (e) { /* 网络抖动忽略，下次再试 */ }
+      finally { this.polling = false; }
+    },
+
+    onChat(list) {
+      const log = $('#chat-log');
+      (list || []).forEach((m) => {
+        if (!m || !m.id) return;
+        this.lastChatId = Math.max(this.lastChatId, m.id);
+        const ownName = S.account && S.account.name;
+        const own = ownName && m.n === ownName;
+        if (log) {
+          const row = document.createElement('div');
+          row.className = 'cmsg' + (own ? ' own' : '');
+          const d = new Date(m.ts || Date.now());
+          const hh = String(d.getHours()).padStart(2, '0'), mi = String(d.getMinutes()).padStart(2, '0');
+          const stageTxt = (ROLE_NAMES[m.r] || '') + (typeof stageName === 'function' ? '' : '');
+          row.innerHTML = `<span class="ctag">${hh}:${mi}</span><span class="cn">${escH(m.n)}</span>${escH(m.t)}`;
+          row.title = `${m.n} · ${ROLE_NAMES[m.r] || m.r || ''} · ${m.f === 'empire' ? '帝国' : '联盟'}`;
+          log.appendChild(row);
+          while (log.children.length > 80) log.removeChild(log.firstChild);
+          log.scrollTop = log.scrollHeight;
+        }
+        if (!own && !this.chatOpen) {
+          this.unread += 1;
+          const ub = $('#chat-unread');
+          if (ub) { ub.textContent = String(Math.min(99, this.unread)); ub.classList.remove('hidden'); }
+        }
+      });
+    },
+
+    toggleChat(force) {
+      const panel = $('#chat-panel');
+      if (!panel) return;
+      this.chatOpen = typeof force === 'boolean' ? force : !this.chatOpen;
+      panel.classList.toggle('hidden', !this.chatOpen);
+      if (this.chatOpen) {
+        this.unread = 0;
+        const ub = $('#chat-unread'); if (ub) ub.classList.add('hidden');
+        const log = $('#chat-log'); if (log) log.scrollTop = log.scrollHeight;
+        const inp = $('#chat-input'); if (inp && window.innerWidth > 640) setTimeout(() => inp.focus(), 30);
+      } else {
+        const inp = $('#chat-input'); if (inp) inp.blur();
+      }
+    },
+
+    async sendChat(text) {
+      const t = String(text || '').trim();
+      if (!t) return;
+      if (!this.enabled || !S.token) { toast('本地模式未连接服务器，无法发送全服聊天', 'bad'); return; }
+      const inp = $('#chat-input');
+      try {
+        const res = await Net.chatSend(t.slice(0, 90));
+        if (res && res.ok) {
+          if (res.message) this.onChat([res.message]);
+          if (inp) inp.value = '';
+        } else if (res && res.code === 'CHAT_FAST') {
+          toast('发太快了，歇口气再发', 'bad');
+        }
+      } catch (e) { toast('发送失败，网络不稳', 'bad'); }
+    },
+
+    async sendPvpHit(targetId, dmg, kind) {
+      if (!this.enabled || !S.token || !targetId) return;
+      const now = Date.now();
+      const minGap = kind === 'skill' ? 900 : (kind === 'spiderShot' ? 150 : 330);
+      const last = this.hitCd.get(targetId) || 0;
+      const key = `${kind}:${targetId}`;
+      if (now - (this.hitCd.get(key) || 0) < (kind === 'melee' ? 330 : minGap)) return;
+      if (kind === 'melee' && now - last < 200) return;
+      this.hitCd.set(key, now);
+      this.hitCd.set(targetId, now);
+      try {
+        const res = await Net.pvpHit(targetId, Math.max(1, Math.round(dmg)), kind);
+        if (res && res.ok === false && now - this.warnAt > 2600) {
+          if (res.code === 'FRIENDLY_PROTECTED') { this.warnAt = now; toast('不能打自己阵营 3 级以下的玩家', 'bad'); }
+          else if (res.code === 'PVP_OFF') { this.warnAt = now; toast('对方关闭了「和敌人打架」，无法造成伤害', 'bad'); }
+          else if (res.code === 'FRIENDLY' || res.code === 'MATCH_LOCK') { this.warnAt = now; toast('对局中只能攻击对方队伍', 'bad'); }
+        }
+      } catch (e) { /* ignore */ }
+    },
+
+    async queueJoin(mode) {
+      if (!this.enabled || !S.token) { toast('本地模式无法匹配，请用在线模式登录 😂', 'bad'); return; }
+      const g = S.game;
+      if (!g) return;
+      if (g.inMatch) { toast('你正在对局中，先打完这一把', 'bad'); return; }
+      try {
+        const res = await Net.matchQueue(mode === '2v2' ? '2v2' : '1v1');
+        if (res && res.ok) {
+          const pos = res.position || res.queue;
+          this.queue = pos ? { mode: pos.mode || mode, size: pos.size, need: pos.need } : null;
+          this.updateMatchUI();
+          toast(pos ? `${mode} 已排队：${pos.size}/${pos.need} 人，等待对手…` : '匹配成功！即将进入对局…', 'good');
+        } else {
+          toast((res && res.message) || '加入匹配失败', 'bad');
+        }
+      } catch (e) { toast('匹配请求失败', 'bad'); }
+    },
+
+    async queueCancel() {
+      this.queue = null;
+      if (this.enabled && S.token) { try { await Net.matchCancel(); } catch (e) { /* ignore */ } }
+      this.updateMatchUI();
+    },
+
+    updateMatchUI() {
+      const st = $('#match-status');
+      if (st) {
+        const q = this.queue;
+        st.textContent = q ? `已进入 ${q.mode} 匹配队列：${q.size}/${q.need} 人，等待其他玩家加入…` : '未排队 · 选择一个模式开始匹配';
+      }
+    },
+
+    useLobby() {
+      if (!this.enabled || !S.token) { toast('本地模式没有联机大厅，请用在线模式登录', 'bad'); return; }
+      this.matchOpen = true;
+      showModal('modal-match');
+      this.updateMatchUI();
+    },
+
+    useSolo() {
+      const g = S.game; if (!g) return;
+      if (this.queue) this.queueCancel();
+      g.buffUntil = Date.now() + 300000;
+      g.updateMultiplayerUI();
+      flashScreen();
+      AudioFX.evolve();
+      toast('单机闯关模式：5 分钟内击杀能量 2×！打马桶人刷起来 😂', 'good');
+    },
+
+    /* UI 正中连点：40 秒内点满 100 下 → 出现左上角管理员密码框 */
+    handleCenterTap() {
+      if (S.screen !== 'game' || !S.game) return false;
+      const now = Date.now();
+      if (!this.centerFirstAt || now - this.centerFirstAt > 40000) {
+        this.centerFirstAt = now;
+        this.centerCount = 0;
+      }
+      this.centerCount += 1;
+      const left = Math.max(0, 40 - (now - this.centerFirstAt) / 1000);
+      const pill = $('#center-tap-pill');
+      if (this.centerCount >= 100) {
+        this.centerCount = 0; this.centerFirstAt = 0;
+        if (pill) {
+          pill.textContent = '✅ 100 / 100 · 管理员入口开启';
+          pill.classList.remove('hidden');
+          clearTimeout(this.centerPillTimer);
+          this.centerPillTimer = setTimeout(() => pill.classList.add('hidden'), 1600);
+        }
+        if (typeof unlockAdminGate === 'function') unlockAdminGate();
+        return true;
+      }
+      if (pill) {
+        pill.innerHTML = `🖱 连点中 ${this.centerCount} / 100 · 剩余 <b>${left.toFixed(1)}</b>s`;
+        pill.classList.remove('hidden');
+        clearTimeout(this.centerPillTimer);
+        this.centerPillTimer = setTimeout(() => pill.classList.add('hidden'), 1600);
+      }
+      if (this.centerCount % 20 === 0) { try { AudioFX.ui(); } catch (e) { /* ignore */ } }
+      return false;
+    },
+
+    togglePvp() {
+      const g = S.game; if (!g) return;
+      g.pvpEnabled = !g.pvpEnabled;
+      try { localStorage.setItem('sk_pvp', g.pvpEnabled ? '1' : '0'); } catch (e) { /* ignore */ }
+      g.updateMultiplayerUI();
+      toast(g.pvpEnabled ? '和敌人玩家打架：已开启 ⚔' : '和敌人玩家打架：已关闭（别人打你也无效）🕊', g.pvpEnabled ? '' : 'good');
+    },
+
+    async adminCheck(pass) {
+      const key = String(pass || '').trim();
+      if (!key) return { ok: false, message: '请输入管理员密码' };
+      if (!S.serverOnline) return { ok: false, message: '存档服务器离线：管理员功能要先连上公网存档服务器（现在是静态页/离线模式）' };
+      const res = await Net.adminCheck(key);
+      if (res && res.ok) {
+        this.adminKey = key;
+        try { sessionStorage.setItem('sk_admin_key', key); } catch (e) { /* ignore */ }
+        return { ok: true };
+      }
+      return { ok: false, message: (res && res.message) || '密码不对，特殊点还没认你 🌚' };
+    },
+
+    openAdminConsole() {
+      showModal('modal-admin');
+      this.switchAdminTab('players');
+      this.adminLoadPlayers();
+      this.adminLoadTraffic();
+      clearInterval(this.trafficTimer);
+      this.trafficTimer = setInterval(() => {
+        const m = $('#modal-admin');
+        if (!m || m.classList.contains('hidden')) return;
+        this.adminLoadTraffic();
+      }, 2000);
+    },
+
+    closeAdminConsole() {
+      clearInterval(this.trafficTimer); this.trafficTimer = null;
+      hideModal('modal-admin');
+    },
+
+    switchAdminTab(tab) {
+      this.adminTab = tab;
+      $$('.atab').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
+      ['players', 'traffic', 'test'].forEach((t) => {
+        const el = document.getElementById(`apane-${t}`);
+        if (el) el.classList.toggle('hidden', t !== tab);
+      });
+    },
+
+    adminMsg(txt, bad) {
+      const el = $('#adm-msg');
+      if (el) { el.textContent = txt || ''; el.style.color = bad ? '#ff8f9c' : '#8ff0b5'; }
+    },
+
+    async adminLoadPlayers() {
+      if (!this.adminKey) return;
+      const list = $('#adm-list');
+      try {
+        const res = await Net.adminPlayers(this.adminKey);
+        if (!res || !res.ok) {
+          if (res && res.status === 401) this.lockAdmin('管理员密钥不对或已失效');
+          return;
+        }
+        const rows = res.players || [];
+        if (!list) return;
+        if (!rows.length) { list.innerHTML = '<div class="empty">还没有玩家</div>'; return; }
+        list.innerHTML = rows.map((pl) => {
+          const roleTxt = pl.hasSave ? `${ROLE_NAMES[pl.role] || pl.role || ''} · ${stageName(pl.stage || 0, pl.role || 'cameraman')}` : '未选角色';
+          const banTxt = pl.banned ? ` · <b style="color:#ff8f9c;">已封禁</b>${pl.ban && pl.ban.permanent ? '(永久)' : ''}` : '';
+          return `<div class="adm-row ${pl.banned ? 'banned' : ''}">
+            <span class="arname">${escH(pl.name)}</span>
+            <span class="armeta">${escH(roleTxt)} · 击杀 ${pl.kills || 0}${banTxt}</span>
+            <button data-adm-kick="${escH(pl.name)}">踢出</button>
+            ${pl.banned
+              ? `<button data-adm-unban="${escH(pl.name)}">解封</button>`
+              : `<button class="danger" data-adm-ban="${escH(pl.name)}">封号</button>`}
+          </div>`;
+        }).join('');
+      } catch (e) { /* ignore */ }
+    },
+
+    async adminLoadTraffic() {
+      if (!this.adminKey) return;
+      try {
+        let res = await Net.adminTraffic(this.adminKey);
+        if (!res || !res.ok) { if (res && res.status === 401) this.lockAdmin('管理员密钥不对或已失效'); return; }
+        if (res.traffic) res = res.traffic;
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        set('tr-online', res.online || 0);
+        set('tr-rps', res.rps || 0);
+        set('tr-60', res.last60Total || 0);
+        set('tr-peak', res.peakPerSec || 0);
+        const peak = Math.max(1, res.peakPerSec || 1);
+        const bars = $('#traffic-bars');
+        if (bars) {
+          bars.innerHTML = (res.last60 || []).map((v) => {
+            const h = v > 0 ? Math.max(4, Math.round((v / peak) * 62)) : 2;
+            return `<i style="height:${h}px;opacity:${v > 0 ? 1 : 0.4};" title="${v} 次/秒"></i>`;
+          }).join('');
+        }
+        const meta = $('#traffic-meta');
+        if (meta) {
+          const q = res.queue || {};
+          const eps = (res.endpoints || []).map((e) => `${e.path} ×${e.count}`).join(' · ');
+          meta.innerHTML = `累计请求 ${res.total || 0} · 队列 1v1:${q['1v1'] || 0} / 2v2:${q['2v2'] || 0} · 进行中对局 ${res.activeMatches || 0}<br>热门接口：${escH(eps || '暂无')}`;
+        }
+      } catch (e) { /* ignore */ }
+    },
+
+    lockAdmin(msg) {
+      this.adminKey = '';
+      try { sessionStorage.removeItem('sk_admin_key'); } catch (e) { /* ignore */ }
+      this.closeAdminConsole();
+      clearInterval(this.gateTimer); this.gateTimer = null;
+      const gate = $('#admin-gate');
+      if (gate) gate.classList.add('hidden');
+      toast(msg || '管理员密钥已失效', 'bad');
+    },
+
+    async adminBan(name, reason, days) {
+      const res = await Net.adminBan(this.adminKey, name, reason, days);
+      if (res && res.ok) {
+        this.adminMsg(`已封禁 ${res.name}：${res.ban && res.ban.permanent ? '永久' : (days + ' 天')}`, false);
+        toast(`已封禁 ${res.name}`, 'good');
+      } else if (res && res.status === 401) this.lockAdmin();
+      else this.adminMsg((res && res.message) || '封禁失败', true);
+      this.adminLoadPlayers(); this.adminLoadTraffic();
+    },
+
+    async adminUnban(name) {
+      const res = await Net.adminUnban(this.adminKey, name);
+      if (res && res.ok) { this.adminMsg(`已解封 ${res.name}`, false); toast(`已解封 ${res.name}`, 'good'); }
+      else if (res && res.status === 401) this.lockAdmin();
+      else this.adminMsg((res && res.message) || '解封失败', true);
+      this.adminLoadPlayers(); this.adminLoadTraffic();
+    },
+
+    async adminKick(name, reason) {
+      const res = await Net.adminKick(this.adminKey, name, reason || '被管理员移出战场');
+      if (res && res.ok) {
+        this.adminMsg(`已把 ${res.name || name} 踢出战场`, false);
+        toast(`已踢出 ${res.name || name}`, 'good');
+      } else if (res && res.status === 401) this.lockAdmin();
+      else this.adminMsg((res && res.message) || '踢人失败', true);
+      this.adminLoadPlayers(); this.adminLoadTraffic();
+    }
+  };
+
+  /* UI 正中 40 秒内连点 100 下后才调用：显示左上角管理员密码输入框，限时 40 秒 */
+  function unlockAdminGate() {
+    const gate = $('#admin-gate');
+    if (!gate) return;
+    gate.classList.remove('hidden');
+    const msg = $('#admin-gate-msg');
+    if (msg) {
+      if (!S.serverOnline) { msg.style.color = '#ffd98a'; msg.textContent = '提示：当前存档服务器离线，管理员密码暂时无法校验'; }
+      else msg.textContent = '';
+    }
+    const inp = $('#admin-pass-input');
+    if (inp) {
+      let saved = '';
+      try { saved = sessionStorage.getItem('sk_admin_key') || ''; } catch (e) { /* ignore */ }
+      inp.value = saved;
+      // 第 100 下点击本身就是用户手势：同步聚焦，让手机直接弹输入法（不再只在桌面自动聚焦）
+      try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) { /* ignore */ } }
+    }
+    MP.gateExpireAt = Date.now() + 40000;
+    clearInterval(MP.gateTimer);
+    const kicker = $('#admin-gate-kicker');
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((MP.gateExpireAt - Date.now()) / 1000));
+      if (kicker) kicker.textContent = `ADMIN ACCESS · 管理员入口 · 剩余 ${left}s`;
+      if (left <= 0) {
+        clearInterval(MP.gateTimer); MP.gateTimer = null;
+        if (!gate.classList.contains('hidden')) {
+          gate.classList.add('hidden');
+          toast('管理员入口已超时关闭（限 40 秒）', 'bad');
+        }
+      }
+    };
+    tick();
+    MP.gateTimer = setInterval(tick, 250);
+    toast('管理员入口已开启：40 秒内输入管理员密码 🔐', 'good');
+    flashScreen();
+  }
+
+  function setupMultiplayerUI() {
+    try { MP.adminKey = sessionStorage.getItem('sk_admin_key') || ''; } catch (e) { MP.adminKey = ''; }
+    const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+
+    // UI 正中间连点 100 次（限 40 秒）→ 管理员入口
+    const gameCanvas = document.getElementById('game-canvas');
+    if (gameCanvas) {
+      gameCanvas.addEventListener('pointerdown', (e) => {
+        if (S.screen !== 'game' || !S.game) return;
+        const dx = e.clientX - window.innerWidth / 2;
+        const dy = e.clientY - window.innerHeight / 2;
+        if (Math.abs(dx) <= 95 && Math.abs(dy) <= 95) MP.handleCenterTap();
+      }, { capture: true });
+    }
+
+    on('#btn-mode-lobby', 'click', () => MP.useLobby());
+    on('#btn-mode-solo', 'click', () => MP.useSolo());
+    on('#btn-pvp', 'click', () => MP.togglePvp());
+    on('#btn-chat', 'click', () => MP.toggleChat());
+    on('#btn-chat-close', 'click', () => MP.toggleChat(false));
+    on('#btn-chat-send', 'click', () => { const inp = $('#chat-input'); if (inp) MP.sendChat(inp.value); });
+    on('#chat-input', 'keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); MP.sendChat(e.target.value); }
+    });
+    on('#btn-mode-solo', 'pointerdown', (e) => e.stopPropagation());
+
+    // 匹配弹窗
+    $$('[data-match-mode]').forEach((b) => b.addEventListener('click', () => MP.queueJoin(b.dataset.matchMode)));
+    on('#btn-match-cancel', 'click', () => { if (MP.queue) MP.queueCancel(); MP.matchOpen = false; hideModal('modal-match'); });
+
+    // 管理员入口（只在规则触发后可见）
+    on('#btn-admin-pass', 'click', async () => {
+      const inp = $('#admin-pass-input');
+      const msg = $('#admin-gate-msg');
+      if (msg) { msg.style.color = '#ffd98a'; msg.textContent = '校验中…'; }
+      let r;
+      try { r = await MP.adminCheck(inp ? inp.value : ''); } catch (e) { r = { ok: false, message: '网络异常，校验失败' }; }
+      if (r.ok) {
+        if (msg) msg.textContent = '';
+        clearInterval(MP.gateTimer); MP.gateTimer = null;
+        const gate = $('#admin-gate'); if (gate) gate.classList.add('hidden');
+        MP.openAdminConsole();
+        toast('管理员控制台已接入 ⚙', 'good');
+      } else if (msg) {
+        msg.style.color = '#ff8f9c';
+        msg.textContent = r.message || '密码不对';
+      }
+    });
+    on('#admin-pass-input', 'keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); const b = $('#btn-admin-pass'); if (b) b.click(); }
+    });
+
+    // 手机 WebView 输入法兜底：在真实点击手势里同步 focus()，确保软键盘弹出
+    const armImeInput = (sel) => {
+      const inp = $(sel);
+      if (!inp || inp.dataset.imeArmed) return;
+      inp.dataset.imeArmed = '1';
+      const focusNow = () => {
+        if (document.activeElement === inp) return;
+        try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) { /* ignore */ } }
+        try { const n = String(inp.value || '').length; inp.setSelectionRange(n, n); } catch (e) { /* ignore */ }
+      };
+      ['pointerup', 'touchend', 'click'].forEach((ev) => inp.addEventListener(ev, focusNow, { passive: true }));
+    };
+    armImeInput('#admin-pass-input');
+    armImeInput('#chat-input');
+
+    // 管理员控制台
+    on('#btn-admin-close', 'click', () => MP.closeAdminConsole());
+    $$('.atab').forEach((b) => b.addEventListener('click', () => MP.switchAdminTab(b.dataset.atab)));
+    on('#adm-btn-refresh', 'click', () => { MP.adminLoadPlayers(); MP.adminLoadTraffic(); });
+    on('#adm-btn-ban', 'click', () => {
+      const name = ($('#adm-name') && $('#adm-name').value || '').trim();
+      if (!name) { MP.adminMsg('先填玩家昵称', true); return; }
+      const days = Number(($('#adm-days') && $('#adm-days').value) || 7);
+      const reason = ($('#adm-reason') && $('#adm-reason').value || '').trim() || '违反游戏规则';
+      MP.adminBan(name, reason, days);
+    });
+    on('#adm-btn-unban', 'click', () => {
+      const name = ($('#adm-name') && $('#adm-name').value || '').trim();
+      if (!name) { MP.adminMsg('先填玩家昵称', true); return; }
+      MP.adminUnban(name);
+    });
+    on('#adm-btn-kick', 'click', () => {
+      const name = ($('#adm-name') && $('#adm-name').value || '').trim();
+      if (!name) { MP.adminMsg('先填玩家昵称', true); return; }
+      const reason = ($('#adm-reason') && $('#adm-reason').value || '').trim() || '被管理员移出战场';
+      MP.adminKick(name, reason);
+    });
+    on('#adm-list', 'click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!btn) return;
+      const kickName = btn.getAttribute('data-adm-kick');
+      const banName = btn.getAttribute('data-adm-ban');
+      const unbanName = btn.getAttribute('data-adm-unban');
+      const days = Number(($('#adm-days') && $('#adm-days').value) || 7);
+      const reason = ($('#adm-reason') && $('#adm-reason').value || '').trim() || '违反游戏规则';
+      if (kickName) MP.adminKick(kickName, reason);
+      else if (banName) MP.adminBan(banName, reason, days);
+      else if (unbanName) MP.adminUnban(unbanName);
+    });
+
+    // 测试新角色
+    $$('#test-roles [data-test-role]').forEach((b) => b.addEventListener('click', () => {
+      const kind = b.dataset.testRole;
+      MP.closeAdminConsole();
+      if (S.game) S.game.setTestModel(kind === 'reset' ? 'reset' : kind);
+    }));
+
+    // 防止 HUD 按钮点击传到 canvas
+    ['#admin-gate', '#chat-panel', '#btn-chat', '.mode-bar'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    });
+  }
+
+  /* ==================== 同步状态 ==================== */
+  function setSync(state, text) {
+    const dot = $('#sync-dot');
+    const label = $('#sync-text');
+    if (dot) {
+      dot.className = 'dot';
+      if (state === 'saving') dot.classList.add('saving');
+      if (state === 'fail') dot.classList.add('fail');
+    }
+    if (label) label.textContent = text;
+  }
+
+  /* ==================== 存档 ==================== */
+  function buildSavePayload() {
+    const g = S.game;
+    if (!g) return null;
+    const p = g.player;
+    return {
+      faction: (S.save && S.save.faction) || 'alliance',
+      role: g.currentRole(),
+      stage: p.stage,
+      branch: null,
+      xp: Math.floor(p.xp),
+      kills: p.kills,
+      deaths: p.deaths,
+      playTime: Math.floor(g.playBase + g.sessionTime),
+      bestWave: Math.max(g.wave, (S.save && S.save.bestWave) || 1),
+      hp: Math.ceil(p.hp)
+    };
+  }
+
+  function saveLocalNow() {
+    if (!S.game || !S.save) return;
+    const payload = buildSavePayload();
+    if (!payload) return;
+    const merged = Object.assign({}, S.save, payload, { name: (S.save && S.save.name) || S.localName || '本地监控员' });
+    if (writeLocal(merged)) {
+      S.save = merged;
+      setSync('ok', `本地已保存 ${nowText()}`);
+    } else {
+      setSync('fail', '本地保存失败');
+    }
+  }
+
+  async function saveNow(silent = false) {
+    if (S.banned) return;
+    if (!S.game || !S.save) return;
+    if (S.mode === 'local') { saveLocalNow(); return; }
+    if (S.saving) return;
+    const payload = buildSavePayload();
+    if (!payload) return;
+    S.saving = true;
+    setSync('saving', '同步中…');
+    try {
+      const res = await Net.save(payload);
+      if (res.ok) {
+        S.save = res.save;
+        setSync('ok', `已同步 ${nowText()}`);
+      } else if (res.code === 'BANNED') {
+        setSync('fail', '账号已被封禁');
+      } else {
+        setSync('fail', res.code === 'ROLE_LOCKED' ? '角色锁定校验失败' : '同步失败');
+        if (!silent) toast(res.message || '存档同步失败', 'bad');
+      }
+    } catch (e) {
+      setSync('fail', '同步失败');
+      if (!silent) toast('网络抖动，存档稍后重试', 'bad');
+    } finally {
+      S.saving = false;
+    }
+  }
+
+  /* ==================== 封号处理 ==================== */
+  function fmtBanTime(ts) {
+    try {
+      const d = new Date(ts);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    } catch (e) { return '—'; }
+  }
+
+  function showBanScreen(data) {
+    const info = (data && data.ban) || {};
+    const who = (S.account && S.account.name) || (data && data.name) || (S.pendingBanName || '');
+    S.banned = true;
+    S.token = '';
+    try { localStorage.removeItem('sk_token'); } catch (e) { /* ignore */ }
+    if (S.game) S.game.paused = true;
+    Music.stop();
+    const ov = $('#ban-overlay');
+    if (!ov) return;
+    const setT = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+    setT('#ban-kicker', 'ACCOUNT BANNED · 封号通知');
+    setT('#ban-title', '账号已被封禁');
+    setT('#ban-reason-label', '封禁原因');
+    setT('#ban-time-label', '解封时间');
+    setT('#ban-tip', '封禁期间无法登录在线模式、无法读写云端存档，也不会出现在排行榜中。到期后自动解封；永久封禁需管理员手动解封。');
+    setT('#ban-name', who ? `玩家：${who}` : '该账号已被拦截');
+    setT('#ban-reason', info.reason || '违反游戏规则');
+    setT('#ban-time', info.permanent ? '永久封禁（不可自动解封）' : `封禁至 ${fmtBanTime(info.until)}（到期自动解封）`);
+    const snd = $('#btn-ban-back'); if (snd) snd.textContent = '返回启动页';
+    ov.classList.remove('hidden');
+    $$('.modal').forEach((m) => m.classList.add('hidden'));
+    if (typeof MP !== 'undefined' && MP.stop) MP.stop();
+  }
+
+  function showKickScreen(data) {
+    const reason = (data && (data.reason || data.message)) || '被管理员移出战场';
+    const who = (S.account && S.account.name) || (data && data.name) || '';
+    S.kicked = true;
+    S.token = '';
+    try { localStorage.removeItem('sk_token'); } catch (e) { /* ignore */ }
+    if (S.game) S.game.paused = true;
+    Music.stop();
+    if (typeof MP !== 'undefined' && MP.stop) MP.stop();
+    const ov = $('#ban-overlay');
+    if (!ov) return;
+    const setT = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+    setT('#ban-kicker', 'KICKED · 移出战场通知');
+    setT('#ban-title', '你已被管理员踢出');
+    setT('#ban-name', who ? `玩家：${who}` : '你已被移出本局');
+    setT('#ban-reason-label', '踢出原因');
+    setT('#ban-reason', reason);
+    setT('#ban-time-label', '当前状态');
+    setT('#ban-time', '已断线 · 未被封号，可重新登录');
+    setT('#ban-tip', '你被管理员移出了战场，本局进度已停止同步；这不是封号，重新登录即可继续。');
+    const btn = $('#btn-ban-back'); if (btn) btn.textContent = '返回启动页重新登录';
+    ov.classList.remove('hidden');
+    $$('.modal').forEach((m) => m.classList.add('hidden'));
+  }
+
+  /* ==================== 进入游戏 ==================== */
+  function enterGame() {
+    if (!S.save) return;
+    if (!S.game) {
+      try {
+        S.game = new Game();
+      } catch (e) {
+        console.error(e);
+        toast('3D 初始化失败，请换浏览器再试', 'bad');
+        return;
+      }
+    }
+    S.game.applySave(S.save);
+    S.game.specialHits = 0;
+    S.game.specialReadyUntil = 0;
+    S.game.inMatch = false;
+    S.game.match = null;
+    clearInterval(MP.gateTimer); MP.gateTimer = null;
+    MP.centerCount = 0; MP.centerFirstAt = 0; MP.gateExpireAt = 0;
+    const gateEl = $('#admin-gate'); if (gateEl) gateEl.classList.add('hidden');
+    const cpEl = $('#center-tap-pill'); if (cpEl) cpEl.classList.add('hidden');
+    MP.chatOpen = false;
+    const chatPanel = $('#chat-panel'); if (chatPanel) chatPanel.classList.add('hidden');
+    S.kicked = false;
+    showScreen('game');
+    S.game.start();
+    Music.start();
+    if (S.mode === 'online') MP.start();
+    const name = S.mode === 'local' ? (S.save.name || '本地监控员') : ((S.account && S.account.name) || S.save.name || '监控员');
+    $('#hud-name').textContent = name;
+    $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
+    const roleKey = S.game.currentRole();
+    $('#hud-role').textContent = ROLE_NAMES[roleKey] || '监控人';
+    const p = S.game.player;
+    const full = stageName(p.stage, roleKey);
+    $('#hud-stage').textContent = full;
+    setSync('ok', S.mode === 'local' ? '本地存档已读取' : '存档已读取');
+    const tag = S.mode === 'local' ? '本地档案' : '档案';
+    toast(`${tag}载入：${full} · 击杀 ${p.kills}`, 'good');
+    if (roleKey === 'speakerman' && p.stage === 2) toast('大型音响人已就位，音浪准备开轰', '');
+    if (roleKey === 'cameraman' && p.stage === 2) toast('大型监控人已就位，马桶人小心点', '');
+    if (roleKey === 'cameraman' && p.stage >= 3) toast('蜘蛛监控人出击：四条蛛腿，一个巨型镜头', '');
+  }
+
+  /* ==================== 启动流程 ==================== */
+  function bootLog(msg, pct, status) {
+    const log = $('#boot-log');
+    const bar = $('#boot-bar-fill');
+    const dot = $('#boot-dot');
+    if (log) log.textContent = msg;
+    if (bar && typeof pct === 'number') bar.style.width = `${pct}%`;
+    if (dot && status) {
+      dot.className = `dot ${status}`;
+    }
+  }
+
+  function showModeChooser(titleText) {
+    const err = $('#boot-error');
+    if (err) err.classList.add('hidden');
+    const modes = $('#boot-modes');
+    if (modes) modes.classList.remove('hidden');
+    const online = $('#btn-mode-online');
+    const onlineSub = $('#online-sub');
+    if (online) {
+      online.classList.toggle('offline', !S.serverOnline);
+      online.parentElement && online.parentElement.classList.toggle('offline', !S.serverOnline);
+    }
+    if (onlineSub) onlineSub.textContent = S.serverOnline ? '连接成功 · 服务器存档与排行榜' : '存档服务器离线 · 当前进不去';
+    const local = readLocal();
+    S.local = local;
+    const localSub = $('#local-sub');
+    if (localSub) {
+      localSub.textContent = (local && local.role)
+        ? `继续本地档案：${local.name || '本地监控员'} · ${stageName(local.stage, local.role)}`
+        : '无需服务器 · 存档保存在本机';
+    }
+    const clearBtn = $('#btn-local-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !(local && local.role));
+    if (titleText) bootLog(titleText, 100, S.serverOnline ? 'ok' : 'bad');
+  }
+
+  async function boot() {
+    const modes = $('#boot-modes');
+    if (modes) modes.classList.add('hidden');
+    bootLog('正在连接存档服务器…', 10, '');
+    await resolveApiBase();
+    const ok = await Net.health(5000);
+    S.serverOnline = ok;
+    const serverEl = $('#boot-server');
+    if (serverEl) serverEl.textContent = ok ? '在线' : '离线';
+    const authTime = $('#auth-server-time');
+    if (authTime) authTime.textContent = nowText();
+
+    if (ok) {
+      bootLog('存档服务器在线，校验本地凭证…', 55, 'ok');
+      if (S.token) {
+        try {
+          const res = await Net.getSave();
+          if (res && res.ok) {
+            S.account = res.account;
+            S.save = res.save;
+            if (S.save && S.save.role) {
+              S.mode = 'online';
+              bootLog('档案读取成功，正在接入战场…', 100, 'ok');
+              setTimeout(() => enterGame(), 260);
+              return;
+            }
+          } else if (res && res.code === 'BANNED') {
+            S.account = null;
+            S.save = null;
+            return;
+          } else if (res && (res.code === 'UNAUTHORIZED' || res.status === 401)) {
+            localStorage.removeItem('sk_token');
+            S.token = '';
+            S.account = null;
+            S.save = null;
+          }
+        } catch (e) { /* ignore and fall through */ }
+      }
+      showModeChooser('服务器在线 · 选择进入方式');
+    } else {
+      showModeChooser('存档服务器离线 · 可先玩本地模式');
+    }
+  }
+
+  function enterLocal() {
+    S.mode = 'local';
+    const existing = readLocal();
+    S.local = existing;
+    if (existing && existing.role) {
+      S.save = existing;
+      enterGame();
+      return;
+    }
+    const input = $('#local-name');
+    if (input) input.value = '本地监控员';
+    showScreen('local');
+  }
+
+  function startLocalFresh() {
+    const input = $('#local-name');
+    let name = (input && input.value || '').trim();
+    if (name.length < 2) name = '本地监控员';
+    if (name.length > 12) name = name.slice(0, 12);
+    S.mode = 'local';
+    S.localName = name;
+    S.save = null;
+    const pname = $('#faction-player');
+    if (pname) pname.textContent = name;
+    AudioFX.ui();
+    showScreen('faction');
+  }
+
+  /* ==================== 登录 / 注册 ==================== */
+  function renderAuth() {
+    const nameEl = $('#faction-player');
+    if (nameEl && S.account) nameEl.textContent = S.account.name;
+    $('#auth-name').value = '';
+    $('#auth-pass').value = '';
+    $('#auth-error').textContent = '';
+  }
+
+  function setAuthMode(mode) {
+    S.authMode = mode;
+    $$('#auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.authTab === mode));
+    const btn = $('#auth-submit');
+    if (btn) btn.textContent = mode === 'register' ? '创建档案并接入' : '连接档案';
+    $('#auth-pass').setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
+  }
+
+  async function submitAuth() {
+    const name = $('#auth-name').value.trim();
+    const pass = $('#auth-pass').value;
+    const errEl = $('#auth-error');
+    const btn = $('#auth-submit');
+    errEl.textContent = '';
+
+    if (name.length < 2) { errEl.textContent = '昵称至少 2 位'; return; }
+    if (pass.length < 4) { errEl.textContent = '密码至少 4 位'; return; }
+
+    btn.disabled = true;
+    btn.textContent = S.authMode === 'register' ? '创建中…' : '连接中…';
+    try {
+      const res = S.authMode === 'register' ? await Net.register(name, pass) : await Net.login(name, pass);
+      if (!res.ok) {
+        errEl.textContent = res.message || '登录失败';
+        return;
+      }
+      S.banned = false;
+      const banOv = $('#ban-overlay');
+      if (banOv) banOv.classList.add('hidden');
+      S.mode = 'online';
+      S.token = res.token;
+      localStorage.setItem('sk_token', S.token);
+      S.account = res.account;
+      S.save = res.save;
+      AudioFX.ui();
+      if (S.save && S.save.role) {
+        enterGame();
+      } else {
+        const pname = $('#faction-player');
+        if (pname) pname.textContent = S.account.name;
+        showScreen('faction');
+      }
+    } catch (e) {
+      errEl.textContent = '连不上服务器，稍后再试';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = S.authMode === 'register' ? '创建档案并接入' : '连接档案';
+    }
+  }
+
+  /* ==================== 阵营 / 角色 ==================== */
+  function bindScreens() {
+    $$('#auth-tabs .tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        setAuthMode(tab.dataset.authTab);
+        AudioFX.ui();
+      });
+    });
+
+    $('#auth-submit').addEventListener('click', submitAuth);
+    $('#auth-pass').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitAuth();
+    });
+    $('#auth-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('#auth-pass').focus();
+    });
+
+    $('#boot-retry').addEventListener('click', () => {
+      AudioFX.ui();
+      boot();
+    });
+
+    // 模式选择
+    $('#btn-mode-online').addEventListener('click', () => {
+      AudioFX.ui();
+      if (!S.serverOnline) {
+        toast('存档服务器离线，在线模式暂时进不去', 'bad');
+        return;
+      }
+      S.mode = 'online';
+      renderAuth();
+      setAuthMode('login');
+      showScreen('auth');
+    });
+
+    $('#btn-mode-local').addEventListener('click', () => {
+      AudioFX.ui();
+      enterLocal();
+    });
+
+    $('#btn-local-clear').addEventListener('click', () => {
+      if (!confirm('清除本机上的本地存档？此操作不可恢复（在线存档不受影响）。')) return;
+      clearLocal();
+      S.local = null;
+      S.save = null;
+      const localSub = $('#local-sub');
+      if (localSub) localSub.textContent = '无需服务器 · 存档保存在本机';
+      const clearBtn = $('#btn-local-clear');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      toast('本地存档已清除，可以重新选阵营了', '');
+    });
+
+    $('#btn-local-start').addEventListener('click', startLocalFresh);
+    $('#local-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') startLocalFresh();
+    });
+    $('#local-back').addEventListener('click', () => {
+      AudioFX.ui();
+      showScreen('boot');
+      showModeChooser('选择进入方式');
+    });
+
+    $('#faction-logout').addEventListener('click', () => {
+      if (S.mode === 'local') {
+        if (S.game) saveLocalNow();
+        toast('已退出本地档案，进度已保存到本机', '');
+        setTimeout(() => window.location.reload(), 420);
+        return;
+      }
+      localStorage.removeItem('sk_token');
+      S.token = '';
+      toast('已退出档案，正在回到登录…', '');
+      setTimeout(() => window.location.reload(), 420);
+    });
+
+    $$('.faction-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const faction = card.dataset.faction;
+        if (faction === 'empire') {
+          toast('帝国阵营内容尚未添加，马桶人还在装修', 'bad');
+          return;
+        }
+        AudioFX.ui();
+        if (S.save && S.save.role) {
+          enterGame();
+          return;
+        }
+        $('#role-player').textContent = S.mode === 'local' ? (S.localName || '本地监控员') : ((S.account && S.account.name) || '监控员');
+        showScreen('role');
+        Preview.start();
+      });
+    });
+
+    $$('.role-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const role = card.dataset.role;
+        if (role !== 'cameraman' && role !== 'speakerman') {
+          toast('电视人后期添加，先别急', 'bad');
+          return;
+        }
+        AudioFX.ui();
+        S.pendingRole = role;
+        if (role === 'speakerman') {
+          Preview.setRole('speakerman');
+          const pn = $('#preview-name');
+          const pnote = $('#preview-note');
+          if (pn) pn.textContent = '音响人';
+          if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
+          const ct = $('#confirm-title');
+          const cd = $('#confirm-desc');
+          if (ct) ct.textContent = '确认选择「音响人」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。音响人进化线：小型 → 中型 → 大型（终点）。';
+        } else {
+          Preview.setRole('cameraman');
+          const pn = $('#preview-name');
+          const pnote = $('#preview-note');
+          if (pn) pn.textContent = '监控人';
+          if (pnote) pnote.textContent = '小监控人 → 中型 → 大型 → 蜘蛛监控人';
+          const ct = $('#confirm-title');
+          const cd = $('#confirm-desc');
+          if (ct) ct.textContent = '确认选择「监控人」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。监控人进化线：小监控人 → 中型 → 大型 → 蜘蛛监控人（终点）。';
+        }
+        showModal('modal-confirm');
+      });
+    });
+
+    $('#btn-confirm-role').addEventListener('click', async () => {
+      const btn = $('#btn-confirm-role');
+      const role = (S.pendingRole === 'speakerman') ? 'speakerman' : 'cameraman';
+      const roleName = ROLE_NAMES[role] || '监控人';
+      const base = {
+        faction: 'alliance',
+        role,
+        stage: 0,
+        branch: null,
+        xp: 0,
+        kills: 0,
+        deaths: 0,
+        playTime: 0,
+        bestWave: 1,
+        hp: role === 'speakerman' ? 110 : 100
+      };
+
+      if (S.mode === 'local') {
+        const save = Object.assign({ name: S.localName || '本地监控员', createdAt: Date.now() }, base);
+        writeLocal(save);
+        S.save = save;
+        hideModal('modal-confirm');
+        Preview.stop();
+        enterGame();
+        toast(`角色已锁定：${roleName}（本地存档）。不能串改，这是规矩。`, 'good');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = '锁定中…';
+      try {
+        const res = await Net.save(base);
+        if (!res.ok) {
+          toast(res.message || '角色锁定失败', 'bad');
+          return;
+        }
+        S.save = res.save;
+        hideModal('modal-confirm');
+        Preview.stop();
+        enterGame();
+        toast(`角色已锁定：${roleName}。不能串改，这是规矩。`, 'good');
+      } catch (e) {
+        toast('网络异常，锁定失败', 'bad');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '锁定并进入战场';
+      }
+    });
+
+    // 弹窗关闭
+    $$('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hideModal(btn.dataset.close);
+        AudioFX.ui();
+      });
+    });
+    $$('.modal').forEach((m) => {
+      m.addEventListener('pointerdown', (e) => {
+        if (e.target === m) hideModal(m.id);
+      });
+    });
+
+    // HUD 按钮
+    $('#btn-leaderboard').addEventListener('click', openLeaderboard);
+    $('#btn-help').addEventListener('click', () => showModal('modal-help'));
+    $('#btn-sound').addEventListener('click', () => {
+      AudioFX.muted = !AudioFX.muted;
+      localStorage.setItem('sk_mute', AudioFX.muted ? '1' : '0');
+      updateSoundBtn();
+      if (!AudioFX.muted) {
+        AudioFX.ui();
+        if (S.screen === 'game' && Music.enabled) Music.start();
+      }
+    });
+    $('#btn-music').addEventListener('click', () => {
+      const on = Music.toggle();
+      if (on) {
+        AudioFX.ui();
+        if (S.screen === 'game') Music.start();
+        toast('♫ 《双王》BGM 已开启', 'good');
+      } else {
+        toast('♫ 《双王》BGM 已关闭', 'info');
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (Music.playing) { Music._resume = true; Music.stop(); }
+      } else if (S.screen === 'game' && Music.enabled && !AudioFX.muted) {
+        Music._resume = false;
+        Music.start();
+      }
+    });
+    $('#btn-quality').addEventListener('click', () => {
+      if (S.game) S.game.cycleQuality();
+    });
+    const banBack = $('#btn-ban-back');
+    if (banBack) banBack.addEventListener('click', () => {
+      S.banned = false;
+      localStorage.removeItem('sk_token');
+      location.reload();
+    });
+
+    $('#btn-reconnect').addEventListener('click', async () => {
+      const btn = $('#btn-reconnect');
+      btn.disabled = true;
+      btn.textContent = '重连中…';
+      const ok = await Net.health(5000);
+      btn.disabled = false;
+      btn.textContent = '重新连接';
+      if (ok) {
+        showDisconnect(false);
+        toast('服务器恢复，继续进化', 'good');
+        if (S.game) saveNow(true);
+      } else {
+        toast('还是连不上，检查一下网络', 'bad');
+      }
+    });
+
+    document.addEventListener('selectstart', (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (S.screen === 'game') e.preventDefault();
+    });
+  }
+
+  /* ==================== 排行榜 ==================== */
+  async function openLeaderboard() {
+    AudioFX.ui();
+    showModal('modal-leaderboard');
+    const list = $('#rank-list');
+    const foot = $('#rank-foot');
+    foot.textContent = '';
+
+    if (S.mode === 'local') {
+      const save = S.local || readLocal();
+      if (!save || !save.role) {
+        list.innerHTML = '';
+        foot.textContent = '本地模式 · 还没有本地档案';
+        return;
+      }
+      const full = stageName(save.stage, save.role);
+      list.innerHTML = `<div class="rank-row me top1">
+          <span class="rk">#1</span>
+          <span class="nm">📹 ${esc(save.name || '本地监控员')}</span>
+          <span class="st">${esc(full)}</span>
+          <span class="kl">${Number(save.kills) || 0}</span>
+        </div>`;
+      foot.textContent = '本地模式 · 仅显示本机档案（不联网，不上传）';
+      return;
+    }
+
+    list.innerHTML = '<p class="rank-foot">读取服务器排行榜…</p>';
+    try {
+      const res = await Net.leaderboard();
+      if (!res.ok) {
+        list.innerHTML = '';
+        foot.textContent = res.message || '排行榜读取失败';
+        return;
+      }
+      if (!res.top || !res.top.length) {
+        list.innerHTML = '';
+        foot.textContent = '还没有人上传档案，你可以当第一个';
+        return;
+      }
+      list.innerHTML = res.top.map((row, i) => {
+        const full = stageName(row.stage, row.role);
+        const me = S.account && row.name === S.account.name;
+        const cls = `rank-row${me ? ' me' : ''}${i === 0 ? ' top1' : i === 1 ? ' top2' : i === 2 ? ' top3' : ''}`;
+        const icon = row.faction === 'empire' ? '🚽' : '📹';
+        return `<div class="${cls}">
+          <span class="rk">#${i + 1}</span>
+          <span class="nm">${icon} ${esc(row.name)}</span>
+          <span class="st">${esc(full)}</span>
+          <span class="kl">${Number(row.kills) || 0}</span>
+        </div>`;
+      }).join('');
+      foot.textContent = `共 ${res.total} 名监控员 · ${res.me ? `你的排名 #${res.me}` : '完成一局后进入榜单'}`;
+    } catch (e) {
+      list.innerHTML = '';
+      foot.textContent = '连不上服务器，排行榜不可用';
+    }
+  }
+
+  /* ==================== 服务器 watchdog（仅在线模式） ==================== */
+  function showDisconnect(on) {
+    const el = $('#disconnect-overlay');
+    if (!el) return;
+    if (on) {
+      el.classList.remove('hidden');
+      if (S.game) {
+        S.game.disconnected = true;
+        S.game.refreshPauseState();
+      }
+      setSync('fail', '连接中断');
+    } else {
+      el.classList.add('hidden');
+      if (S.game) S.game.disconnected = false;
+    }
+  }
+
+  function startWatchdog() {
+    setInterval(async () => {
+      if (S.mode !== 'online' || S.screen !== 'game' || !S.game || S.healthBusy) return;
+      S.healthBusy = true;
+      const ok = await Net.health(4000);
+      S.healthBusy = false;
+      if (!ok) showDisconnect(true);
+    }, 11000);
+  }
+
+  /* ==================== 初始化 ==================== */
+  function init() {
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+      document.body.classList.add('touch');
+    }
+    updateSoundBtn();
+    updateMusicBtn();
+    bindScreens();
+    startWatchdog();
+
+    const flushSave = () => {
+      if (!S.game || !S.save) return;
+      if (S.mode === 'local') { saveLocalNow(); return; }
+      const payload = buildSavePayload();
+      if (!payload) return;
+      try {
+        fetch(API_BASE + '/api/save', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${S.token}` },
+          body: JSON.stringify({ save: payload })
+        });
+      } catch (e) { /* ignore */ }
+    };
+    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('beforeunload', flushSave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushSave();
+    });
+
+    setupMultiplayerUI();
+    boot();
+  }
+
+  // 调试 / 自动化测试钩子（仅本机单机游戏状态，不涉及密钥）
+  window.__SK = {
+    S,
+    stageName,
+    stageData,
+    models: { createCameraman, createSpeakerman, createSpiderCameraman, createToilet, createToiletMedium },
+    music: Music,
+    enterGame,
+    saveNow,
+    enterLocal,
+    readLocal,
+    clearLocal,
+    MP,
+    unlockAdminGate: () => unlockAdminGate(),
+    openAdminConsole: () => MP.openAdminConsole()
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

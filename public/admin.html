@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23220c12'/%3E%3Ctext x='8' y='46' font-size='40'%3E%E2%9B%94%3C/text%3E%3C/svg%3E" />
+<title>SKIBIDI EVOLUTION · 封号管理后台</title>
+<style>
+  :root { --bg:#05080f; --panel:#0b1420; --line:rgba(96,180,255,.18); --cyan:#4fe3ff; --gold:#ffc857; --red:#ff4157; --text:#e6f1fb; --dim:#6f89a0; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { min-height: 100vh; background: radial-gradient(900px 600px at 50% -10%, rgba(79,227,255,.12), transparent 60%), var(--bg); color: var(--text); font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; padding: 22px 14px 60px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .title { font-family: var(--mono); letter-spacing: .14em; font-size: 18px; color: #fff; }
+  .title small { display: block; margin-top: 4px; font-size: 10px; color: var(--cyan); letter-spacing: .28em; }
+  .badge { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+  .badge.ok { color: #6ff0b0; border-color: rgba(111,240,176,.4); }
+  .card { background: linear-gradient(160deg, rgba(16,29,47,.95), rgba(7,12,20,.96)); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 6px; letter-spacing: .06em; }
+  input, select, textarea { width: 100%; background: #060c15; border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 11px 12px; font-size: 14px; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--cyan); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 180px; }
+  .btn { border: 1px solid var(--line); background: #0d1a2b; color: var(--text); border-radius: 6px; padding: 11px 16px; font-size: 14px; cursor: pointer; font-weight: 600; letter-spacing: .04em; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: linear-gradient(100deg, #1dbbdc, #4fe3ff); color: #03131c; border: none; }
+  .btn.danger { background: rgba(255,65,87,.14); border-color: rgba(255,65,87,.5); color: #ff8f9c; }
+  .btn.small { padding: 7px 11px; font-size: 12px; border-radius: 5px; }
+  .btn:disabled { opacity: .5; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat { background: rgba(10,18,30,.85); border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center; }
+  .stat b { display: block; font-size: 22px; font-family: var(--mono); color: var(--cyan); }
+  .stat.bad b { color: var(--red); }
+  .stat i { font-style: normal; font-size: 11px; color: var(--dim); letter-spacing: .1em; }
+  .toolbar { display: flex; gap: 10px; margin-bottom: 10px; }
+  .toolbar input { flex: 1; }
+  .hint { font-size: 11px; color: var(--dim); line-height: 1.7; margin-top: 8px; }
+  .err { color: #ff8f9c; font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .plist { display: flex; flex-direction: column; gap: 9px; }
+  .prow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: rgba(8,14,24,.82); flex-wrap: wrap; }
+  .prow.banned { border-color: rgba(255,65,87,.5); background: linear-gradient(100deg, rgba(60,10,18,.6), rgba(8,14,24,.85)); }
+  .pname { font-size: 15px; font-weight: 700; letter-spacing: .04em; display: flex; align-items: center; gap: 8px; }
+  .pmeta { flex: 1 1 200px; font-size: 11px; color: var(--dim); line-height: 1.65; }
+  .ptag { font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); font-family: var(--mono); letter-spacing: .08em; }
+  .ptag.ban { color: #ff8f9c; border-color: rgba(255,65,87,.6); background: rgba(255,65,87,.12); }
+  .ptag.ok { color: #6ff0b0; border-color: rgba(111,240,176,.4); }
+  .pact { display: flex; gap: 8px; }
+  .empty { text-align: center; color: var(--dim); padding: 30px 10px; font-size: 13px; }
+  .modal { position: fixed; inset: 0; background: rgba(2,5,10,.78); display: none; align-items: center; justify-content: center; padding: 18px; z-index: 50; }
+  .modal.open { display: flex; }
+  .modal-card { width: 100%; max-width: 420px; background: linear-gradient(160deg, #101d2f, #070c14); border: 1px solid rgba(255,65,87,.4); border-radius: 10px; padding: 18px; }
+  .modal-card h3 { font-size: 16px; margin-bottom: 4px; }
+  .modal-card p.sub { font-size: 12px; color: var(--dim); margin-bottom: 14px; }
+  .field { margin-bottom: 12px; }
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: #0d1a2b; border: 1px solid var(--cyan); color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 13px; opacity: 0; transition: .25s; pointer-events: none; z-index: 99; max-width: 90vw; text-align: center; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .hidden { display: none !important; }
+  @media (max-width: 560px) { .title { font-size: 15px; } .stats { gap: 7px; } .stat b { font-size: 18px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="title">SKIBIDI EVOLUTION · 管理后台<small>BAN / UNBAN CONTROL</small></div>
+    <span class="badge" id="server-badge">连接中…</span>
+  </div>
+
+  <!-- 登录密钥 -->
+  <div class="card" id="login-card">
+    <label>管理员密钥（保存在服务器 data/admin_key.txt）</label>
+    <div class="row">
+      <input id="admin-key" type="password" placeholder="输入 skadmin_... 管理员密钥" autocomplete="off" />
+      <button class="btn primary" id="btn-login" style="flex:0 0 auto; min-width:120px;">进入后台</button>
+    </div>
+    <div class="err" id="login-err"></div>
+    <div class="hint">封号后：该账号立即无法登录，进行中的游戏会在下一次自动存档时被踢下线，且从排行榜移除。到期自动解封。</div>
+  </div>
+
+  <!-- 主体 -->
+  <div id="panel" class="hidden">
+    <div class="stats">
+      <div class="stat"><b id="st-total">0</b><i>注册玩家</i></div>
+      <div class="stat bad"><b id="st-banned">0</b><i>已封禁</i></div>
+      <div class="stat"><b id="st-online">-</b><i>存档服务器</i></div>
+    </div>
+    <div class="card">
+      <div class="toolbar">
+        <input id="q" placeholder="搜索玩家昵称…" />
+        <button class="btn" id="btn-refresh" style="flex:0 0 auto;">刷新</button>
+        <button class="btn danger" id="btn-logout" style="flex:0 0 auto;">退出</button>
+      </div>
+      <div class="plist" id="plist"><div class="empty">加载中…</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- 封禁弹窗 -->
+<div class="modal" id="ban-modal">
+  <div class="modal-card">
+    <h3 id="ban-target">封禁玩家</h3>
+    <p class="sub">封禁立即生效；永久封禁不会自动解封。</p>
+    <div class="field">
+      <label>封禁原因</label>
+      <input id="ban-reason" maxlength="60" placeholder="例如：外挂 / 篡改存档 / 恶意刷榜" />
+    </div>
+    <div class="field">
+      <label>封禁时长</label>
+      <select id="ban-days">
+        <option value="1">1 天</option>
+        <option value="3">3 天</option>
+        <option value="7" selected>7 天</option>
+        <option value="30">30 天</option>
+        <option value="0">永久封禁</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="btn" id="btn-ban-cancel">取消</button>
+      <button class="btn danger" id="btn-ban-confirm" style="font-weight:800;">确认封号</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  const API = location.origin;
+  const $ = (s) => document.querySelector(s);
+  let adminKey = sessionStorage.getItem('sk_admin_key') || '';
+  let players = [];
+  let pending = null;
+
+  const ROLE_NAME = { cameraman: '监控人', speakerman: '音响人', tvman: '电视人' };
+  const STAGE_NAME = {
+    cameraman: ['小监控人','中型监控人','大型监控人','蜘蛛监控人'],
+    speakerman: ['小型音响人','中型音响人','大型音响人'],
+    tvman: ['电视人']
+  };
+
+  function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'), 2200); }
+  function fmt(ts){ if(!ts) return '—'; const d=new Date(ts); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+  function esc(s){ return String(s).replace(/[&<>"']/g, (c)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+  async function api(path, opts){
+    opts = opts || {};
+    const res = await fetch(API + path, { method: opts.method || 'GET', headers: Object.assign({ 'X-Admin-Key': adminKey }, opts.body ? { 'Content-Type':'application/json' } : {}), body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store' });
+    const data = await res.json().catch(()=>({ ok:false, message:'服务器返回异常' }));
+    return { status: res.status, ...data };
+  }
+
+  async function checkServer(){
+    try {
+      const r = await fetch(API + '/api/health', { cache: 'no-store' });
+      const d = await r.json();
+      $('#server-badge').textContent = '● 服务器在线 · 玩家 ' + d.players + ' · 封禁 ' + (d.banned || 0);
+      $('#server-badge').classList.add('ok');
+      $('#st-online').textContent = '在线';
+    } catch(e) {
+      $('#server-badge').textContent = '● 服务器离线'; $('#server-badge').classList.remove('ok');
+      $('#st-online').textContent = '离线';
+    }
+  }
+
+  function render(){
+    const q = $('#q').value.trim().toLowerCase();
+    const list = players.filter(p => !q || p.name.toLowerCase().includes(q));
+    const box = $('#plist');
+    if (!list.length) { box.innerHTML = '<div class="empty">没有匹配的玩家</div>'; return; }
+    box.innerHTML = list.map(p => {
+      const role = ROLE_NAME[p.role] || '未选角色';
+      const stage = (STAGE_NAME[p.role] && p.stage != null) ? STAGE_NAME[p.role][p.stage] : '';
+      const banTxt = p.banned ? (p.ban.permanent ? '永久封禁' : '封至 ' + fmt(p.ban.until)) : '';
+      return `<div class="prow ${p.banned ? 'banned' : ''}">
+        <div class="pmeta" style="flex:0 0 auto; min-width:120px;">
+          <div class="pname">${esc(p.name)} <span class="ptag ${p.banned ? 'ban' : 'ok'}">${p.banned ? '已封禁' : '正常'}</span></div>
+          <div style="margin-top:4px;">最近登录 ${fmt(p.lastLoginAt)}</div>
+        </div>
+        <div class="pmeta">
+          <div>${role}${stage ? ' · ' + stage : ''} · 击杀 ${p.kills || 0}</div>
+          <div>注册 ${fmt(p.createdAt)}${p.banned ? ' · <span style="color:#ff8f9c">' + banTxt + ' · 原因：' + esc(p.ban.reason) + '</span>' : ''}</div>
+        </div>
+        <div class="pact">
+          ${p.banned
+            ? `<button class="btn small" data-unban="${esc(p.name)}">解封</button>`
+            : `<button class="btn small danger" data-ban="${esc(p.name)}">封号</button>`}
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  async function loadPlayers(){
+    $('#plist').innerHTML = '<div class="empty">加载中…</div>';
+    const r = await api('/api/admin/players');
+    if (!r.ok) {
+      if (r.code === 'BAD_ADMIN_KEY') { logout('管理员密钥不对'); return; }
+      $('#plist').innerHTML = '<div class="empty">' + esc(r.message || '加载失败') + '</div>'; return;
+    }
+    players = r.players || [];
+    $('#st-total').textContent = r.total;
+    $('#st-banned').textContent = r.banned;
+    render();
+    checkServer();
+  }
+
+  function logout(msg){
+    adminKey = ''; sessionStorage.removeItem('sk_admin_key');
+    $('#panel').classList.add('hidden'); $('#login-card').classList.remove('hidden');
+    $('#login-err').textContent = msg || '';
+  }
+
+  async function login(){
+    const key = $('#admin-key').value.trim();
+    if (!key) { $('#login-err').textContent = '请输入管理员密钥'; return; }
+    $('#login-err').textContent = '';
+    $('#btn-login').disabled = true;
+    try {
+      const r = await fetch(API + '/api/admin/check', { headers: { 'X-Admin-Key': key }, cache: 'no-store' });
+      const d = await r.json().catch(()=>({}));
+      if (!d.ok) { $('#login-err').textContent = d.message || '密钥不对'; return; }
+      adminKey = key; sessionStorage.setItem('sk_admin_key', key);
+      $('#login-card').classList.add('hidden'); $('#panel').classList.remove('hidden');
+      await loadPlayers();
+    } catch(e) { $('#login-err').textContent = '连不上服务器，稍后再试'; }
+    finally { $('#btn-login').disabled = false; }
+  }
+
+  // 事件
+  $('#btn-login').addEventListener('click', login);
+  $('#admin-key').addEventListener('keydown', (e)=>{ if(e.key==='Enter') login(); });
+  $('#btn-refresh').addEventListener('click', loadPlayers);
+  $('#btn-logout').addEventListener('click', ()=> logout(''));
+  $('#q').addEventListener('input', render);
+
+  $('#plist').addEventListener('click', (e)=>{
+    const b = e.target.closest('[data-ban]');
+    if (b) {
+      pending = b.dataset.ban;
+      $('#ban-target').textContent = '封禁玩家「' + pending + '」';
+      $('#ban-reason').value = '';
+      $('#ban-days').value = '7';
+      $('#ban-modal').classList.add('open');
+      return;
+    }
+    const u = e.target.closest('[data-unban]');
+    if (u) doUnban(u.dataset.unban);
+  });
+
+  $('#btn-ban-cancel').addEventListener('click', ()=> $('#ban-modal').classList.remove('open'));
+  $('#ban-modal').addEventListener('click', (e)=>{ if (e.target === $('#ban-modal')) $('#ban-modal').classList.remove('open'); });
+  $('#btn-ban-confirm').addEventListener('click', async ()=>{
+    if (!pending) return;
+    const reason = $('#ban-reason').value.trim() || '违反游戏规则';
+    const days = Number($('#ban-days').value);
+    const btn = $('#btn-ban-confirm'); btn.disabled = true;
+    try {
+      const r = await api('/api/admin/ban', { method:'POST', body: { name: pending, reason, days } });
+      if (r.ok) { $('#ban-modal').classList.remove('open'); toast('已封禁：' + pending); await loadPlayers(); }
+      else toast(r.message || '封禁失败');
+    } catch(e) { toast('网络错误，封禁失败'); }
+    finally { btn.disabled = false; }
+  });
+
+  async function doUnban(name){
+    if (!confirm('确认解封玩家「' + name + '」？')) return;
+    try {
+      const r = await api('/api/admin/unban', { method:'POST', body: { name } });
+      if (r.ok) { toast('已解封：' + name); await loadPlayers(); }
+      else toast(r.message || '解封失败');
+    } catch(e) { toast('网络错误，解封失败'); }
+  }
+
+  // 初始化
+  checkServer();
+  if (adminKey) {
+    $('#admin-key').value = adminKey;
+    fetch(API + '/api/admin/check', { headers: { 'X-Admin-Key': adminKey }, cache:'no-store' })
+      .then(r=>r.json()).then(d=>{
+        if (d.ok) { $('#login-card').classList.add('hidden'); $('#panel').classList.remove('hidden'); return loadPlayers(); }
+        logout('');
+      }).catch(()=>{ $('#login-card').classList.remove('hidden'); });
+  }
+})();
+</script>
+</body>
+</html>
