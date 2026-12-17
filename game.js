@@ -3574,7 +3574,7 @@
 
   const MP = {
     enabled: false, timer: null, polling: false,
-    lastChatId: 0, queue: null, adminKey: '', adminTab: 'players',
+    lastChatId: 0, queue: null, adminKey: '', adminTab: 'players', localAdmin: false,
     chatOpen: false, unread: 0, matchOpen: false,
     hitCd: new Map(), warnAt: 0, trafficTimer: null, pollingChat: false,
     centerCount: 0, centerFirstAt: 0, centerPillTimer: null,
@@ -3798,7 +3798,24 @@
     async adminCheck(pass) {
       const key = String(pass || '').trim();
       if (!key) return { ok: false, message: '请输入管理员密码' };
-      if (!S.serverOnline) return { ok: false, message: '存档服务器离线：管理员功能要先连上公网存档服务器（现在是静态页/离线模式）' };
+      if (!S.serverOnline) {
+        // 本地/离线模式：通过内置哈希校验管理员密码，只开放本机控制台（测试新角色）
+        let hex = '';
+        try {
+          if (window.crypto && crypto.subtle && window.TextEncoder) {
+            const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sk-local-admin-v1:' + key));
+            hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+          }
+        } catch (e) { hex = ''; }
+        if (hex && hex === '6b791802043d3c3f76315b2579e4951b76955269061024949d4c34032fbd4c7c') {
+          this.adminKey = key;
+          this.localAdmin = true;
+          try { sessionStorage.setItem('sk_admin_key', key); } catch (e) { /* ignore */ }
+          return { ok: true, local: true };
+        }
+        return { ok: false, message: '密码不对（本地模式只能打开测试角色面板）' };
+      }
+      this.localAdmin = false;
       const res = await Net.adminCheck(key);
       if (res && res.ok) {
         this.adminKey = key;
@@ -3810,6 +3827,13 @@
 
     openAdminConsole() {
       showModal('modal-admin');
+      const tabs = $$('.atab');
+      tabs.forEach((b) => b.classList.toggle('hidden', !!this.localAdmin && b.dataset.atab !== 'test'));
+      if (this.localAdmin) {
+        this.switchAdminTab('test');
+        this.adminMsg('本地离线管理员：仅「测试新角色」可用；封号/踢人/流量需要连接存档服务器。', false);
+        return;
+      }
       this.switchAdminTab('players');
       this.adminLoadPlayers();
       this.adminLoadTraffic();
@@ -3941,7 +3965,7 @@
     gate.classList.remove('hidden');
     const msg = $('#admin-gate-msg');
     if (msg) {
-      if (!S.serverOnline) { msg.style.color = '#ffd98a'; msg.textContent = '提示：当前存档服务器离线，管理员密码暂时无法校验'; }
+      if (!S.serverOnline) { msg.style.color = '#ffd98a'; msg.textContent = '提示：当前为本地离线模式，管理员密码可打开本地控制台（仅测试新角色）'; }
       else msg.textContent = '';
     }
     const inp = $('#admin-pass-input');
