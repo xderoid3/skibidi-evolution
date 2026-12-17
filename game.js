@@ -441,7 +441,10 @@
           cache: 'no-store'
         });
         let data = {};
-        try { data = await res.json(); } catch (e) { data = { ok: false, code: 'BAD_RESPONSE', message: '服务器返回异常' }; }
+        try { data = await res.json(); } catch (e) {
+          const staticPage = !API_BASE && /github\.io$/i.test(location.hostname);
+          data = { ok: false, code: 'BAD_RESPONSE', message: staticPage ? '在线版还没连接存档服务器（静态页没有后端），要等公网服务器部署后才能校验' : `服务器返回异常（HTTP ${res.status}）` };
+        }
         if (data && data.code === 'BANNED') {
           try { showBanScreen(data); } catch (e) { /* ignore */ }
         } else if (data && data.code === 'KICKED') {
@@ -3795,6 +3798,7 @@
     async adminCheck(pass) {
       const key = String(pass || '').trim();
       if (!key) return { ok: false, message: '请输入管理员密码' };
+      if (!S.serverOnline) return { ok: false, message: '存档服务器离线：管理员功能要先连上公网存档服务器（现在是静态页/离线模式）' };
       const res = await Net.adminCheck(key);
       if (res && res.ok) {
         this.adminKey = key;
@@ -3936,7 +3940,10 @@
     if (!gate) return;
     gate.classList.remove('hidden');
     const msg = $('#admin-gate-msg');
-    if (msg) msg.textContent = '';
+    if (msg) {
+      if (!S.serverOnline) { msg.style.color = '#ffd98a'; msg.textContent = '提示：当前存档服务器离线，管理员密码暂时无法校验'; }
+      else msg.textContent = '';
+    }
     const inp = $('#admin-pass-input');
     if (inp) {
       let saved = '';
