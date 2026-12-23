@@ -2352,3 +2352,93 @@ body.touch .hud-tip { display: none; }
   .branch-card { padding: 14px 13px; }
   .branch-card .branch-name { font-size: 16px; }
 }
+
+/* ==================== v6.9 泰坦监控人1.0全胜：手炮 / 飞行 / 高度 ==================== */
+.action-btn.skill3 {
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(circle at 35% 30%, #ffd9a3, #b04a06 72%);
+  box-shadow: 0 0 24px rgba(255, 150, 60, 0.35), inset 0 2px 4px rgba(255, 255, 255, 0.24);
+}
+.action-btn.fly {
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(circle at 35% 30%, #b9f5ff, #146b8f 72%);
+  box-shadow: 0 0 24px rgba(79, 227, 255, 0.34), inset 0 2px 4px rgba(255, 255, 255, 0.22);
+}
+.action-btn.alt {
+  width: 48px;
+  height: 48px;
+  background: radial-gradient(circle at 35% 30%, #d7f6ff, #215a78 72%);
+  box-shadow: 0 0 18px rgba(79, 227, 255, 0.28), inset 0 2px 3px rgba(255, 255, 255, 0.2);
+}
+.action-btn.skill3 .icon,
+.action-btn.fly .icon { font-size: 20px; }
+.action-btn.alt .icon { font-size: 17px; }
+.action-btn.skill3 .label,
+.action-btn.fly .label { font-size: 9px; letter-spacing: 0.06em; color: #0b1018; }
+.action-btn.alt .label { font-size: 9px; color: #0b1018; }
+.alt-row {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.alt-pill {
+  margin-top: 6px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #0a1a22;
+  background: linear-gradient(135deg, #9ff4ff, #4fe3ff);
+  box-shadow: 0 0 14px rgba(79, 227, 255, 0.35);
+}
+.evo-label.victory { color: #ffd98a; }
+.evo-step.victory {
+  border-color: rgba(255, 200, 87, 0.5);
+  background: linear-gradient(160deg, rgba(38, 28, 10, 0.85), rgba(10, 16, 24, 0.9));
+}
+.evo-step.victory span { color: #ffc857; }
+.evo-step.victory b { color: #ffe9b8; }
+
+@media (max-width: 420px) {
+  .action-btn.skill3,
+  .action-btn.fly { width: 54px; height: 54px; }
+  .action-btn.skill3 .icon,
+  .action-btn.fly .icon { font-size: 17px; }
+  .action-btn.skill3 .label,
+  .action-btn.fly .label { font-size: 8px; }
+  .action-btn.alt { width: 42px; height: 42px; }
+  .action-btn.alt .icon { font-size: 15px; }
+  .alt-row { gap: 6px; }
+}
+
+
+/* 全胜：按钮更多，改成 2×2 网格，避免竖排顶到画面中间 */
+.hud-extra.is-victory {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-items: end;
+  align-items: end;
+  gap: 8px;
+}
+.hud-extra.is-victory #alt-row { grid-column: 1 / -1; }
+.hud-extra.is-victory .action-btn.skill2,
+.hud-extra.is-victory .action-btn.form,
+.hud-extra.is-victory .action-btn.skill3,
+.hud-extra.is-victory .action-btn.fly { width: 54px; height: 54px; }
+.hud-extra.is-victory .action-btn.alt { width: 44px; height: 44px; }
+.hud-extra.is-victory .action-btn .icon { font-size: 18px; }
+.hud-extra.is-victory .action-btn .label { font-size: 8px; }
+@media (max-width: 420px) {
+  .hud-extra.is-victory { gap: 6px; }
+  .hud-extra.is-victory .action-btn.skill2,
+  .hud-extra.is-victory .action-btn.form,
+  .hud-extra.is-victory .action-btn.skill3,
+  .hud-extra.is-victory .action-btn.fly { width: 48px; height: 48px; }
+  .hud-extra.is-victory .action-btn.alt { width: 40px; height: 40px; }
+}
