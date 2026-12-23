@@ -29,7 +29,13 @@
   // 泰坦监控人1.0全胜：泰坦1.0 的强化形态（身高 4.7m），新增可调高度飞行 + 手炮远程
   const TITAN10_STAGES = [
     { name: '泰坦监控人1.0', short: '泰坦1.0', scale: 1.0, hp: 1800, dmg: 72, speed: 5.6, xpNext: 5200, radius: 1.18 },
-    { name: '泰坦监控人1.0全胜', short: '全胜', scale: 1.16, hp: 2800, dmg: 98, speed: 6.0, xpNext: null, radius: 1.34 }
+    { name: '泰坦监控人1.0全胜', short: '全胜', scale: 1.16, hp: 2800, dmg: 98, speed: 6.0, xpNext: 7200, radius: 1.34 },
+    // 泰坦监控人3.0「王者归来」：右臂重力枪 + 左臂改进型轨道炮 + 双肩机炮 + 背部特斯拉线圈（身高 5.4m）
+    { name: '泰坦监控人3.0 王者归来', short: '王者归来', scale: 1.34, hp: 4200, dmg: 135, speed: 6.2, xpNext: null, radius: 1.52 }
+  ];
+  // 帝国阵营：普通马桶人（唯一兵种，无进化）
+  const TOILET_STAGES = [
+    { name: '普通马桶人', short: '马桶', scale: 1.0, hp: 320, dmg: 30, speed: 5.2, xpNext: null, radius: 0.62 }
   ];
   // 原型机1号：监控人反寄生战车之后的 Stage 5 分支（二选一），弱于泰坦监控人1.0，身高 3.2m
   const PROTOTYPE1_STAGES = [
@@ -42,7 +48,7 @@
     { name: '泰坦监控2.5「无力以赴」· 超战损', tag: '预告' }
   ];
   function normalizeRole(role) {
-    if (role === 'speakerman' || role === 'chariot' || role === 'titan10' || role === 'proto1') return role;
+    if (role === 'speakerman' || role === 'chariot' || role === 'titan10' || role === 'proto1' || role === 'toilet') return role;
     return 'cameraman';
   }
   function roleStages(role) {
@@ -50,6 +56,7 @@
     if (role === 'chariot') return CHARIOT_STAGES;
     if (role === 'titan10') return TITAN10_STAGES;
     if (role === 'proto1') return PROTOTYPE1_STAGES;
+    if (role === 'toilet') return TOILET_STAGES;
     return CAMERAMAN_STAGES;
   }
   function maxStageOf(role) { return roleStages(role).length - 1; }
@@ -62,7 +69,7 @@
     return 'cameraman';
   }
   function stageData(stage, role) {
-    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman' || role === 'chariot' || role === 'titan10' || role === 'proto1') ? role : currentRoleHint();
+    const rr = (role === 'speakerman' || role === 'cameraman' || role === 'tvman' || role === 'chariot' || role === 'titan10' || role === 'proto1' || role === 'toilet') ? role : currentRoleHint();
     const arr = roleStages(rr);
     return arr[clamp(Number(stage) || 0, 0, arr.length - 1)];
   }
@@ -73,7 +80,15 @@
     balanced: { label: '均衡', pr: 1.5, shadow: true, shadowSize: 512, particles: 0.6, fogFar: 74, starCount: 380 },
     low: { label: '省电', pr: 1, shadow: false, shadowSize: 256, particles: 0.3, fogFar: 60, starCount: 180 }
   };
-  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人', chariot: '反寄生战车', titan10: '泰坦监控人1.0', proto1: '原型机1号' };
+  const ROLE_NAMES = { cameraman: '监控人', tvman: '电视人', speakerman: '音响人', chariot: '反寄生战车', titan10: '泰坦监控人1.0', proto1: '原型机1号', toilet: '马桶人' };
+  function roleHudName(role, stage) {
+    if (role === 'titan10') {
+      const st = Number(stage) || 0;
+      if (st >= 2) return '泰坦监控人3.0';
+      if (st >= 1) return '泰坦监控人1.0全胜';
+    }
+    return ROLE_NAMES[role] || '监控人';
+  }
   const CANNON_CD = 3.6;
   const FLY_MIN_H = 2.6;
   const FLY_MAX_H = 12.0;
@@ -1891,6 +1906,129 @@
     return g;
   }
 
+  /** 泰坦监控人3.0「王者归来」：右臂重力枪 + 左臂改进型轨道炮 + 双肩机炮 + 背部特斯拉线圈（身高 5.4m） */
+  function createTitan10King() {
+    const g = createTitan10Victory();
+    const refs = g.userData.refs;
+    refs.titan10k = true;
+    const gold = new THREE.MeshStandardMaterial({ color: 0xf0c14b, roughness: 0.28, metalness: 0.95 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x9aa6b6, roughness: 0.28, metalness: 0.9 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x0a0c11, roughness: 0.5, metalness: 0.6 });
+    const armor = new THREE.MeshStandardMaterial({ color: 0x2f3745, roughness: 0.36, metalness: 0.85 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.95 });
+    const glowSoft = new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.55 });
+
+    // 3.0 双持重武器：原防暴盾与手炮收起
+    if (refs.shield) refs.shield.visible = false;
+    if (refs.cannonArm) refs.cannonArm.visible = false;
+
+    // 右臂：重力枪（粗炮筒 + 三道光环 + 吸能口）
+    if (refs.armR) {
+      const grav = new THREE.Group();
+      grav.position.set(0, -1.0, 0.05);
+      refs.armR.add(grav);
+      addBox(grav, 0.5, 0.5, 0.5, 0, 0.06, 0, armor);
+      addBox(grav, 0.56, 0.1, 0.56, 0, 0.3, 0, gold);
+      addCyl(grav, 0.26, 0.92, 0, 0, 0.44, steel, Math.PI / 2);
+      addCyl(grav, 0.31, 0.1, 0, 0, 0.18, dark, Math.PI / 2);
+      addCyl(grav, 0.31, 0.1, 0, 0, 0.7, dark, Math.PI / 2);
+      [0.18, 0.44, 0.7].forEach((z, i) => {
+        const r = new THREE.Mesh(GEO.torus, i === 1 ? glow : glowSoft);
+        r.rotation.x = Math.PI / 2;
+        r.scale.set(0.34, 0.34, 0.34);
+        r.position.set(0, 0, z);
+        grav.add(r);
+      });
+      const mouth = new THREE.Mesh(GEO.ringLens, glow);
+      mouth.scale.set(0.58, 0.58, 0.3);
+      mouth.position.set(0, 0, 0.92);
+      grav.add(mouth);
+      const mz = new THREE.Object3D();
+      mz.position.set(0, 0, 1.02);
+      grav.add(mz);
+      refs.gravMuzzle = mz;
+    }
+
+    // 左臂：改进型轨道炮（双导轨 + 能量环）
+    if (refs.armL) {
+      const rail = new THREE.Group();
+      rail.position.set(0, -1.0, 0.05);
+      refs.armL.add(rail);
+      addBox(rail, 0.46, 0.46, 0.5, 0, 0.05, 0, armor);
+      addBox(rail, 0.5, 0.09, 0.54, 0, 0.28, 0, gold);
+      addBox(rail, 0.38, 0.24, 0.34, 0, 0.02, 0.04, dark);
+      [-0.14, 0.14].forEach((x) => {
+        addBox(rail, 0.07, 0.12, 1.5, x, 0.02, 0.72, steel);
+        addBox(rail, 0.045, 0.05, 1.36, x, 0.02, 0.74, glow);
+      });
+      [0.42, 0.82, 1.22].forEach((z, i) => {
+        const r = new THREE.Mesh(GEO.torus, i % 2 ? glowSoft : glow);
+        r.rotation.x = Math.PI / 2;
+        r.scale.set(0.27, 0.27, 0.27);
+        r.position.set(0, 0.02, z);
+        rail.add(r);
+      });
+      const rz = new THREE.Object3D();
+      rz.position.set(0, 0.02, 1.46);
+      rail.add(rz);
+      refs.railMuzzle = rz;
+    }
+
+    refs.miniMuzzles = [];
+    if (refs.torso) {
+      // 双肩机炮
+      [-1, 1].forEach((sx) => {
+        const gun = new THREE.Group();
+        gun.position.set(sx * 0.52, 0.94, 0.02);
+        refs.torso.add(gun);
+        addBox(gun, 0.34, 0.3, 0.44, 0, 0, 0, armor);
+        addBox(gun, 0.38, 0.08, 0.48, 0, 0.2, 0, gold);
+        [-0.085, 0, 0.085].forEach((bx) => {
+          addCyl(gun, 0.032, 0.52, bx, -0.06, 0.42, steel, Math.PI / 2);
+        });
+        addBox(gun, 0.3, 0.05, 0.06, 0, 0.08, 0.62, glow);
+        const mz = new THREE.Object3D();
+        mz.position.set(0, -0.06, 0.72);
+        gun.add(mz);
+        refs.miniMuzzles.push(mz);
+      });
+      // 背部特斯拉线圈
+      [-1, 1].forEach((sx) => {
+        const coil = new THREE.Group();
+        coil.position.set(sx * 0.3, 0.95, -0.52);
+        refs.torso.add(coil);
+        addCyl(coil, 0.1, 0.92, 0, 0.38, 0, dark);
+        [0.12, 0.38, 0.64].forEach((y, i) => {
+          const r = new THREE.Mesh(GEO.torus, i % 2 ? glowSoft : glow);
+          r.rotation.x = Math.PI / 2;
+          r.scale.set(0.2, 0.2, 0.2);
+          r.position.set(0, y, 0);
+          coil.add(r);
+        });
+        addCyl(coil, 0.05, 0.16, 0, 0.94, 0, glow);
+      });
+      // 胸口核心外环
+      const ring = new THREE.Mesh(GEO.ringLens, gold);
+      ring.scale.set(0.94, 0.94, 0.4);
+      ring.position.set(0, 0.62, 0.3);
+      refs.torso.add(ring);
+    }
+
+    fitModelHeight(g, 5.4);
+    g.updateMatrixWorld(true);
+    if (refs.core) refs.coreHeight = modelCoreHeight(g, refs.core);
+    refs.jetFlames.forEach((f) => { f.visible = false; });
+    g.userData.kind = 'titan10k';
+    return g;
+  }
+
+  /** 帝国玩家：普通马桶人（唯一兵种，无进化） */
+  function createToiletPlayer() {
+    const g = createToilet();
+    g.userData.kind = 'toiletPlayer';
+    return g;
+  }
+
   /** 原型机1号：轻量白灰装甲 + 胸口核心 + 喷气飞行背包（身高 3.2m，弱于泰坦监控人1.0） */
   function createProto1() {
     const g = new THREE.Group();
@@ -2433,8 +2571,9 @@
       if (p.group) this.scene.remove(p.group);
       const st = clamp(stage, 0, maxStageOf(role));
       let g;
-      if (role === 'titan10') g = (st >= 1 ? createTitan10Victory() : createTitan10());
+      if (role === 'titan10') g = (st >= 2 ? createTitan10King() : (st >= 1 ? createTitan10Victory() : createTitan10()));
       else if (role === 'proto1') g = createProto1();
+      else if (role === 'toilet') g = createToiletPlayer();
       else if (role === 'speakerman') g = createSpeakerman(st);
       else if (role === 'chariot' || st >= 4) g = createAntiParasiteChariot();
       else if (st >= 3) g = createSpiderCameraman();
@@ -2713,7 +2852,8 @@
       const data = this.currentStage();
       const chip = $('#hud-stage');
       if (!chip) return;
-      if (role === 'titan10' && p.stage >= 1) chip.textContent = p.flying ? `全胜 · 飞行 ${p.flyHeight.toFixed(1)}m` : `全胜 · ${p.form === 2 ? '空手' : '持盾'}形态`;
+      if (role === 'titan10' && p.stage >= 2) chip.textContent = p.flying ? `王者归来 · 飞行 ${p.flyHeight.toFixed(1)}m` : '王者归来 · 双炮形态';
+      else if (role === 'titan10' && p.stage >= 1) chip.textContent = p.flying ? `全胜 · 飞行 ${p.flyHeight.toFixed(1)}m` : `全胜 · ${p.form === 2 ? '空手' : '持盾'}形态`;
       else if (role === 'titan10') chip.textContent = `泰坦1.0 · ${p.form === 2 ? '空手形态' : '持盾形态'}`;
       else if (role === 'proto1') chip.textContent = p.flying ? '原型机1号 · 飞行中' : '原型机1号 · 3.2m';
       else chip.textContent = data.name;
@@ -3174,6 +3314,27 @@
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       if (p.attackCd > 0) return;
       const role = this.currentRole();
+      if (role === 'titan10' && p.stage >= 2) {
+        // 泰坦监控人3.0 王者归来：双肩机炮连射，飞行中照样开火
+        if (p.coreT > 0) return;
+        p.attackCd = 0.15;
+        p.punchT = 0.1;
+        this.fireMinigun();
+        return;
+      }
+      if (role === 'toilet') {
+        // 帝国 · 普通马桶人：近身撕咬
+        p.attackCd = 0.46;
+        p.punchT = 0.26;
+        this.attackTimer = 0.07;
+        const nearB = this.nearestEnemy(3.0);
+        if (nearB) {
+          p.targetYaw = Math.atan2(nearB.group.position.x - p.pos.x, nearB.group.position.z - p.pos.z);
+          p.yaw = p.targetYaw;
+        }
+        AudioFX.punch();
+        return;
+      }
       if (role === 'titan10') {
         if (p.flying || p.flyOffset > 1.2) {
           if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
@@ -3312,6 +3473,38 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       const skillRole = this.currentRole();
+      if (skillRole === 'titan10' && p.stage >= 2) {
+        if (p.skillCd > 0 || p.coreT > 0) return;
+        p.skillCd = SKILL_CD;
+        AudioFX.skill();
+        this.startCoreChannel(3.0, 8.4, p.dmg * 0.42, 0.12);
+        toast('王者归来核心喷射：3 秒正前方蓝色核心火焰', '');
+        return;
+      }
+      if (skillRole === 'toilet') {
+        if (p.skillCd > 0) return;
+        p.skillCd = 5.5;
+        AudioFX.skill();
+        const dirX = Math.sin(p.yaw);
+        const dirZ = Math.cos(p.yaw);
+        const tx = clamp(p.pos.x + dirX * 7, -ARENA + 2, ARENA - 2);
+        const tz = clamp(p.pos.z + dirZ * 7, -ARENA + 2, ARENA - 2);
+        if (!this.pointBlocked(tx, tz, p.radius)) { p.pos.x = tx; p.pos.z = tz; }
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+          const e = this.enemies[i];
+          if (e.dying) continue;
+          const dx = e.group.position.x - p.pos.x;
+          const dz = e.group.position.z - p.pos.z;
+          if (Math.hypot(dx, dz) > 3.4 + (e.radius || 0.5)) continue;
+          e.stun = Math.max(e.stun || 0, 0.55);
+          this.hitEnemy(e, Math.round(p.dmg * 1.15), dx / (Math.hypot(dx, dz) || 1), dz / (Math.hypot(dx, dz) || 1));
+        }
+        this.ringEffect(p.pos, 0x7ff3ff, 4.2, 0.5);
+        this.spawnParticles(new THREE.Vector3(p.pos.x, 0.7, p.pos.z), 0x9ff4ff, 18, 4.2);
+        this.shake = Math.max(this.shake, 0.14);
+        toast('冲水突进：撞开挡路的东西', '');
+        return;
+      }
       if (skillRole === 'titan10') {
         if (p.flying || p.flyOffset > 1.2) {
           if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
@@ -3380,6 +3573,37 @@
       const p = this.player;
       if (!this.running || this.paused || this.uiPaused || p.dead) return;
       const role = this.currentRole();
+      if (role === 'titan10' && p.stage >= 2) {
+        if (p.skill2Cd > 0 || p.coreT > 0) return;
+        p.skill2Cd = 6.5;
+        AudioFX.skill();
+        this.fireGravityGun();
+        return;
+      }
+      if (role === 'toilet') {
+        if (p.skill2Cd > 0) return;
+        p.skill2Cd = 7;
+        AudioFX.skill();
+        this.ringEffect(p.pos, 0xffc857, 9.5, 0.8);
+        let n = 0;
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+          const e = this.enemies[i];
+          if (e.dying) continue;
+          const dx = e.group.position.x - p.pos.x;
+          const dz = e.group.position.z - p.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 9.5) continue;
+          e.stun = Math.max(e.stun || 0, 1.4);
+          e.pushX = (e.pushX || 0) + (dx / (d || 1)) * 5.2;
+          e.pushZ = (e.pushZ || 0) + (dz / (d || 1)) * 5.2;
+          this.hitEnemy(e, Math.round(p.dmg * 0.55), dx / (d || 1), dz / (d || 1));
+          n++;
+        }
+        this.spawnParticles(new THREE.Vector3(p.pos.x, 1.0, p.pos.z), 0xffd98a, 22, 5.4);
+        this.shake = Math.max(this.shake, 0.2);
+        toast(n ? `马桶嘶吼：震晕 ${n} 个目标` : '马桶嘶吼：附近没东西', '');
+        return;
+      }
       if (role === 'titan10') {
         if (p.flying || p.flyOffset > 1.2) {
           if (this.time - (this.lastFlyBlockToast || 0) > 1.2) {
@@ -3620,7 +3844,8 @@
         2: '大型音响人：四单元主音响头、双肩扬声器与功放背包全部上线——音响人线的终点形态。'
       };
       const DESC_TITAN = {
-        1: '泰坦监控人1.0全胜：身高 4.7m，装甲与核心全面超载。新增手炮远程轰击（H，冷却 3.6 秒，落点范围爆炸），以及可调高度的持续飞行（U 起飞/降落，↑↓ 调整高度 2.6–12m）；飞行中可用手炮，近战与核心锁定。'
+        1: '泰坦监控人1.0全胜：身高 4.7m，装甲与核心全面超载。新增手炮远程轰击（H，冷却 3.6 秒，落点范围爆炸），以及可调高度的持续飞行（U 起飞/降落，双指上下滑调整高度 2.6–12m）；飞行中可用手炮，近战与核心锁定。',
+        2: '泰坦监控人3.0 王者归来：身高 5.4m，右臂换成重力枪、左臂升级为改进型轨道炮，双肩加装机炮、背部装特斯拉线圈。普攻双肩机炮扫射（飞行中照样开火），K 核心喷射、L 重力枪把前方敌人拽到面前、H 轨道炮贯穿直线、U 起降。'
       };
       const DESC = role === 'speakerman' ? DESC_SPK : (role === 'titan10' ? DESC_TITAN : DESC_CAM);
       if (title) title.textContent = `进化：${next.name}`;
@@ -3638,7 +3863,7 @@
       }
       syncRoleUI(role, p.stage);
       const hrEvo = $('#hud-role');
-      if (hrEvo) hrEvo.textContent = (role === 'titan10' && p.stage >= 1) ? '泰坦监控人1.0全胜' : (ROLE_NAMES[role] || '监控人');
+      if (hrEvo) hrEvo.textContent = roleHudName(role, p.stage);
       showModal('modal-evolve');
       saveNow(true);
     }
@@ -4794,6 +5019,12 @@
     if (!this.isVictoryTitan()) return;
     if (p.cannonCd > 0) return;
     if (p.pounce) return;
+    if ((p.stage || 0) >= 2) {
+      p.cannonCd = 5.0;
+      p.cannonCdMax = 5.0;
+      this.fireRailgun();
+      return;
+    }
     p.cannonCd = CANNON_CD;
     p.cannonCdMax = CANNON_CD;
     this.fireHandCannon();
@@ -4946,6 +5177,120 @@
     if (cross) cross.classList.toggle('hidden', !this.firstPerson);
   };
 
+  /* ==================== 泰坦监控人3.0 王者归来：机炮 / 重力枪 / 轨道炮 ==================== */
+  Game.prototype.fireMinigun = function () {
+    const p = this.player;
+    const dir = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    let best = null, bestD = 30;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const d = Math.hypot(e.group.position.x - p.pos.x, e.group.position.z - p.pos.z);
+      if (d < bestD && d > 0.7) { bestD = d; best = e.group.position; }
+    }
+    if (best) {
+      dir.set(best.x - p.pos.x, 0, best.z - p.pos.z).normalize();
+      p.targetYaw = Math.atan2(dir.x, dir.z);
+      p.yaw = p.targetYaw;
+    }
+    const side = -(this._miniSide || 1);
+    this._miniSide = side;
+    const origin = new THREE.Vector3();
+    const muzzles = p.refs && p.refs.miniMuzzles;
+    if (muzzles && muzzles.length) muzzles[side > 0 ? 1 : 0].getWorldPosition(origin);
+    else origin.set(p.pos.x + dir.x * 1.4, p.pos.y + p.flyOffset + 3.2, p.pos.z + dir.z * 1.4);
+    const mesh = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: 0xd8fbff }));
+    mesh.scale.set(0.1, 0.1, 0.6);
+    mesh.position.copy(origin);
+    mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    const halo = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: 0x7ff3ff, transparent: true, opacity: 0.42, depthWrite: false }));
+    halo.scale.set(1.7, 1.7, 1.05);
+    mesh.add(halo);
+    this.scene.add(mesh);
+    this.projectiles.push({ mesh, dir, speed: 64, life: 0.6, dmg: Math.max(16, Math.round(p.dmg * 0.42)), kind: 'bullet', remoteTry: new Set() });
+    this.spawnParticles(origin.clone(), 0xffe27a, 2, 2.2);
+    this.shake = Math.max(this.shake, 0.02);
+  };
+
+  Game.prototype.fireGravityGun = function () {
+    const p = this.player;
+    const origin = new THREE.Vector3();
+    if (p.refs && p.refs.gravMuzzle) p.refs.gravMuzzle.getWorldPosition(origin);
+    else origin.set(p.pos.x + Math.sin(p.yaw) * 1.4, p.pos.y + p.flyOffset + 2.5, p.pos.z + Math.cos(p.yaw) * 1.4);
+    const range = 22;
+    const halfArc = 0.62;
+    let pulled = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const dx = e.group.position.x - p.pos.x;
+      const dz = e.group.position.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1.5 || d > range) continue;
+      const ang = Math.atan2(dx, dz);
+      const diff = Math.abs(Math.atan2(Math.sin(ang - p.yaw), Math.cos(ang - p.yaw)));
+      if (diff > halfArc) continue;
+      const nx = p.pos.x + (dx / d) * 2.5;
+      const nz = p.pos.z + (dz / d) * 2.5;
+      if (!this.pointBlocked(nx, nz, e.radius || 0.5)) {
+        e.group.position.x = nx;
+        e.group.position.z = nz;
+      }
+      e.stun = Math.max(e.stun || 0, 0.7);
+      this.spawnParticles(new THREE.Vector3((p.pos.x + nx) / 2, 1.3, (p.pos.z + nz) / 2), 0x6ff0ff, 7, 3.4);
+      this.hitEnemy(e, Math.round(p.dmg * 0.85), dx / d, dz / d);
+      pulled += 1;
+    }
+    const orb = new THREE.Mesh(GEO.sphere, new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.9 }));
+    orb.scale.setScalar(0.95);
+    orb.position.copy(origin);
+    this.scene.add(orb);
+    this.particles.push({ mesh: orb, v: new THREE.Vector3(0, 0.2, 0), life: 0.32, maxLife: 0.32, grow: 1.6 });
+    this.ringEffect(new THREE.Vector3(p.pos.x + Math.sin(p.yaw) * 2.4, 0.1, p.pos.z + Math.cos(p.yaw) * 2.4), 0x6ff0ff, 6.5, 0.55);
+    this.shake = Math.max(this.shake, 0.12);
+    toast(pulled ? `重力枪：把 ${pulled} 个目标拽到面前` : '重力枪：前方没抓到东西', pulled ? 'good' : '');
+  };
+
+  Game.prototype.fireRailgun = function () {
+    const p = this.player;
+    const origin = new THREE.Vector3();
+    if (p.refs && p.refs.railMuzzle) p.refs.railMuzzle.getWorldPosition(origin);
+    else origin.set(p.pos.x + Math.sin(p.yaw) * 1.5, p.pos.y + p.flyOffset + 2.6, p.pos.z + Math.cos(p.yaw) * 1.5);
+    const dir = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    const len = 48;
+    let hits = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.dying) continue;
+      const dx = e.group.position.x - origin.x;
+      const dz = e.group.position.z - origin.z;
+      const along = dx * dir.x + dz * dir.z;
+      if (along < 0 || along > len) continue;
+      const perp = Math.abs(dx * dir.z - dz * dir.x);
+      if (perp > 1.6 + (e.radius || 0.5)) continue;
+      this.hitEnemy(e, Math.round(p.dmg * 1.7), dir.x, dir.z);
+      if (!e.dying) e.stun = Math.max(e.stun || 0, 0.8);
+      this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.4, e.group.position.z), 0x9ff4ff, 14, 5.2);
+      hits += 1;
+    }
+    this.hitRemoteLaser(origin.x, origin.z, dir, len, Math.round(p.dmg * 1.2));
+    const beam = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: 0xcdf8ff, transparent: true, opacity: 0.9 }));
+    beam.scale.set(0.24, 0.24, len);
+    beam.position.set(origin.x + dir.x * (len / 2), origin.y, origin.z + dir.z * (len / 2));
+    beam.rotation.y = Math.atan2(dir.x, dir.z);
+    this.scene.add(beam);
+    this.particles.push({ mesh: beam, v: new THREE.Vector3(0, 0, 0), life: 0.24, maxLife: 0.24, grow: 0.001 });
+    const core = new THREE.Mesh(GEO.sphere, new THREE.MeshBasicMaterial({ color: 0xe8feff, transparent: true, opacity: 0.95 }));
+    core.scale.setScalar(1.1);
+    core.position.copy(origin);
+    this.scene.add(core);
+    this.particles.push({ mesh: core, v: new THREE.Vector3(0, 0, 0), life: 0.2, maxLife: 0.2, grow: 2.4 });
+    this.shake = Math.max(this.shake, 0.34);
+    flashScreen();
+    AudioFX.skill();
+    toast(hits ? `轨道炮贯穿 ${hits} 个目标` : '轨道炮：打了个空', hits ? 'good' : '');
+  };
+
   Game.prototype.toggleForm = function () {
     if (this.isVictoryTitan && this.isVictoryTitan() && this.player && this.player.flying) {
       toast('飞行中不能切换形态，先按 U 降落', 'bad');
@@ -4954,6 +5299,10 @@
     const p = this.player;
     if (!this.running || this.paused || this.uiPaused || p.dead) return;
     if (this.currentRole() !== 'titan10') return;
+    if ((p.stage || 0) >= 2) {
+      toast('泰坦监控人3.0 是双持重武器形态，没有形态切换', '');
+      return;
+    }
     if (p.pounce || p.coreT > 0) {
       toast('动作进行中，无法切换形态', 'bad');
       return;
@@ -6271,6 +6620,34 @@
     setLocked(flyBtn, false);
     setLocked(atkBtn, false);
 
+    if (role === 'titan10' && stageNum >= 2) {
+      // 泰坦监控人3.0 王者归来：机炮 + 核心 + 重力枪 + 轨道炮 + 飞行（无形态切换）
+      if (avatarEl) avatarEl.textContent = vFlying ? '🛸' : '👑';
+      setHidden(skillBtn, false);
+      setHidden(skill2Btn, false);
+      setHidden(skill3Btn, false);
+      setHidden(flyBtn, false);
+      setHidden(formBtn, true);
+      setText(atkBtn, '.icon', '🎯'); setText(atkBtn, '.label', '机炮');
+      setText(skillBtn, '.icon', '🔥'); setText(skillBtn, '.label', '核心');
+      setText(skill2Btn, '.icon', '🧲'); setText(skill2Btn, '.label', '重力枪');
+      setText(skill3Btn, '.icon', '🚄'); setText(skill3Btn, '.label', '轨道炮');
+      setText(flyBtn, '.icon', vFlying ? '🛬' : '🛫');
+      setText(flyBtn, '.label', vFlying ? '降落' : '飞行');
+      if (vFlying) {
+        setHidden(altRow, false);
+        setLocked(skillBtn, true);
+      }
+      return;
+    }
+    if (role === 'toilet') {
+      if (avatarEl) avatarEl.textContent = '🚽';
+      setText(atkBtn, '.icon', '🦷'); setText(atkBtn, '.label', '撕咬');
+      setText(skillBtn, '.icon', '💨'); setText(skillBtn, '.label', '冲水');
+      setHidden(skill2Btn, false);
+      setText(skill2Btn, '.icon', '📢'); setText(skill2Btn, '.label', '嘶吼');
+      return;
+    }
     if (role === 'titan10' && victory) {
       // 泰坦监控人1.0全胜：形态 + 飞扑 + 手炮 + 飞行 / 高度调节
       if (avatarEl) avatarEl.textContent = vFlying ? '🛸' : (titanForm === 1 ? '🛡️' : '🦾');
@@ -6368,7 +6745,7 @@
     $('#hud-faction').textContent = FACTION_NAMES[S.save.faction] || '联盟';
     const roleKey = S.game.currentRole();
     const p = S.game.player;
-    $('#hud-role').textContent = (roleKey === 'titan10' && p.stage >= 1) ? '泰坦监控人1.0全胜' : (ROLE_NAMES[roleKey] || '监控人');
+    $('#hud-role').textContent = roleHudName(roleKey, p.stage);
     syncRoleUI(roleKey, p.stage, p.form);
     S.game.syncViewUI();
     const full = stageName(p.stage, roleKey);
@@ -6633,16 +7010,17 @@
     $$('.faction-card').forEach((card) => {
       card.addEventListener('click', () => {
         const faction = card.dataset.faction;
-        if (faction === 'empire') {
-          toast('帝国阵营内容尚未添加，马桶人还在装修', 'bad');
-          return;
-        }
         AudioFX.ui();
         if (S.save && S.save.role) {
           enterGame();
           return;
         }
+        S.pendingFaction = faction === 'empire' ? 'empire' : 'alliance';
         $('#role-player').textContent = S.mode === 'local' ? (S.localName || '本地监控员') : ((S.account && S.account.name) || '监控员');
+        const rf = $('#role-faction');
+        if (rf) rf.textContent = S.pendingFaction === 'empire' ? '帝国' : '联盟';
+        const rl = $('.role-list');
+        if (rl) rl.classList.toggle('empire-mode', S.pendingFaction === 'empire');
         showScreen('role');
         Preview.start();
       });
@@ -6651,7 +7029,7 @@
     $$('.role-card').forEach((card) => {
       card.addEventListener('click', () => {
         const role = card.dataset.role;
-        if (role !== 'cameraman' && role !== 'speakerman') {
+        if (role !== 'cameraman' && role !== 'speakerman' && role !== 'toilet') {
           toast('电视人后期添加，先别急', 'bad');
           return;
         }
@@ -6662,7 +7040,12 @@
         const pnote = $('#preview-note');
         const ct = $('#confirm-title');
         const cd = $('#confirm-desc');
-        if (role === 'speakerman') {
+        if (role === 'toilet') {
+          if (pn) pn.textContent = '普通马桶人';
+          if (pnote) pnote.textContent = '帝国唯一兵种 · 无进化';
+          if (ct) ct.textContent = '确认选择「普通马桶人」？';
+          if (cd) cd.textContent = '角色选择会写进存档，永久锁定，不能串改。帝国阵营目前只有普通马桶人：近身撕咬、K 冲水突进、L 嘶吼震晕。';
+        } else if (role === 'speakerman') {
           if (pn) pn.textContent = '音响人';
           if (pnote) pnote.textContent = '小型音响人 → 中型音响人 → 大型音响人';
           if (ct) ct.textContent = '确认选择「音响人」？';
@@ -6692,7 +7075,7 @@
       const role = normalizeRole(S.pendingRole);
       const roleName = ROLE_NAMES[role] || '监控人';
       const base = {
-        faction: 'alliance',
+        faction: (role === 'toilet' || S.pendingFaction === 'empire') ? 'empire' : 'alliance',
         role,
         stage: 0,
         branch: null,
@@ -6940,7 +7323,7 @@
     CANNON_CD,
     FLY_MIN_H,
     FLY_MAX_H,
-    models: { createCameraman, createSpeakerman, createSpiderCameraman, createAntiParasiteChariot, createToilet, createToiletMedium, createToiletLarge },
+    models: { createCameraman, createSpeakerman, createSpiderCameraman, createAntiParasiteChariot, createToilet, createToiletMedium, createToiletLarge, createTitan10King, createToiletPlayer },
     music: Music,
     enterGame,
     saveNow,

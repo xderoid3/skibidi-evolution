@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070d" />
 <title>SKIBIDI EVOLUTION · 监控人进化战争</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070c15'/%3E%3Crect x='14' y='22' width='36' height='22' rx='6' fill='%232a3340'/%3E%3Ccircle cx='32' cy='33' r='8' fill='%234fe3ff'/%3E%3Ccircle cx='32' cy='33' r='3.4' fill='%23071018'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="style.css?v=7.1" />
+<link rel="stylesheet" href="style.css?v=7.2" />
 </head>
 <body>
 <div id="app">
@@ -138,17 +138,16 @@
           <div class="faction-enemy">敌方单位 <em>小型马桶人</em></div>
           <span class="faction-cta">进入阵营 <i>→</i></span>
         </button>
-        <button class="faction-card empire locked" data-faction="empire">
+        <button class="faction-card empire" data-faction="empire">
           <div class="faction-emblem">🚽</div>
           <div class="faction-name">帝国</div>
           <div class="faction-sub">马桶人阵营</div>
           <ul class="faction-list">
-            <li><span>马桶人</span><b class="dim">内容未添加</b></li>
-            <li><span>帝国兵种</span><b class="dim">敬请期待</b></li>
+            <li><span>普通马桶人</span><b>唯一兵种</b></li>
+            <li><span>进化</span><b class="dim">无</b></li>
           </ul>
-          <div class="faction-enemy">敌方单位 <em>小型监控人</em></div>
-          <span class="faction-cta">尚未开放 · 建设中</span>
-          <span class="lock-ribbon">LOCKED</span>
+          <div class="faction-enemy">敌方单位 <em>监控人</em></div>
+          <span class="faction-cta">进入阵营 <i>→</i></span>
         </button>
       </div>
       <p class="hint">阵营选定后进入角色选择；角色一经确认会写进存档（在线存服务器 / 本地存本机），永久锁定，不能串改。</p>
@@ -161,7 +160,7 @@
     <div class="bg-glow"></div>
     <header class="topbar">
       <div class="brand-mini">SKIBIDI <b>EVOLUTION</b></div>
-      <div class="player-chip"><span class="bullet"></span>联盟 · <span id="role-player">--</span></div>
+      <div class="player-chip"><span class="bullet"></span><span id="role-faction">联盟</span> · <span id="role-player">--</span></div>
     </header>
     <div class="role-wrap">
       <div class="role-preview">
@@ -176,7 +175,7 @@
         <div class="section-head">
           <div class="kicker">STEP 02 · LOCK YOUR UNIT</div>
           <h2>选择角色</h2>
-          <p>目前开放<b>监控人</b>、<b>音响人</b>两条进化线；监控人进化到反寄生战车后，满能量可在 <b>泰坦监控人1.0</b> 与 <b>原型机1号</b> 中二选一。电视人后期添加，确认后不可串改。</p>
+          <p>联盟开放<b>监控人</b>、<b>音响人</b>两条进化线（监控人可一路进化到 泰坦监控人3.0 王者归来）；帝国目前只有<b>普通马桶人</b>一个兵种。电视人后期添加，确认后不可串改。</p>
         </div>
         <div class="role-list">
           <button class="role-card available" data-role="cameraman">
@@ -193,6 +192,11 @@
             <span class="role-icon">📺</span>
             <span class="role-info"><b>电视人</b><i>后期添加</i></span>
             <span class="lock-badge">未开放</span>
+          </button>
+          <button class="role-card available empire-only toilet-card" data-role="toilet">
+            <span class="role-icon">🚽</span>
+            <span class="role-info"><b>普通马桶人</b><i>帝国唯一兵种 · 无进化 · K 冲水突进 / L 嘶吼</i></span>
+            <span class="role-arrow">选择 →</span>
           </button>
         </div>
 
@@ -235,6 +239,14 @@
           <div class="evo-step victory"><span>新增 · 双指上滑/下滑</span><b>可调高度飞行</b><i>单指自由视角 · 2.6–12m</i></div>
         </div>
 
+        <div class="evo-label king">监控人 Stage 7 · 泰坦监控人3.0 王者归来（全胜满 7200 能量后进化 · 身高 5.4m）</div>
+        <div class="evo-strip king-strip">
+          <div class="evo-step king"><span>阶段</span><b>身高 5.4m</b><i>HP 4200 · 伤害 135</i></div>
+          <div class="evo-step king"><span>普攻 · 双肩机炮</span><b>远程扫射</b><i>飞行中照样开火 · 30m 自动锁定</i></div>
+          <div class="evo-step king"><span>L 重力枪</span><b>牵引</b><i>前方 22m 拽到面前 · 眩晕</i></div>
+          <div class="evo-step king"><span>H 轨道炮</span><b>贯穿</b><i>直线 48m 穿透 · CD 5s</i></div>
+        </div>
+
         <div class="evo-label proto">监控人 Stage 5 分支 B · 原型机1号（扩展型 · 身高 3.2m · 弱于泰坦1.0）</div>
         <div class="evo-strip proto-strip">
           <div class="evo-step proto"><span>技能 1 · K</span><b>核心喷射</b><i>3 秒正前方伤害 + 蓝色粒子</i></div>
@@ -243,7 +255,7 @@
 
         <div class="evo-label dim">泰坦线 · 仅预告（后续版本开放，当前不可进化）</div>
         <div class="evo-strip titan-strip preview-only">
-          <div class="evo-step titan locked-step"><span>预告</span><b>泰坦监控人3.0 初代</b><i>敬请期待</i></div>
+          <div class="evo-step titan locked-step"><span>已开放</span><b>泰坦监控人3.0 王者归来</b><i>Stage 7 · 见上方说明</i></div>
           <div class="evo-step titan tv locked-step"><span>预告</span><b>泰坦电视2.5</b><i>敬请期待</i></div>
           <div class="evo-step titan damaged locked-step"><span>预告</span><b>泰坦监控2.5「无力以赴」· 超战损</b><i>敬请期待</i></div>
         </div>
@@ -461,6 +473,8 @@
       <li><b>泰坦监控人1.0（身高 4m）</b>：HP 1800 · 伤害 72。双形态：<b>形态1持盾</b>——普攻盾牌攻击（击退、眩晕），持盾时减伤 50%，核心/飞扑锁定；<b>形态2空手</b>——普攻手臂攻击，K 核心喷射（3 秒正前方持续伤害 + 蓝色粒子，冷却 9 秒），L 飞扑（冲向 16m 内最近敌人，落地范围伤害并眩晕，冷却 7 秒）。按 F 或「切空手 / 切持盾」按钮切换形态。</li>
       <li><b>原型机1号（身高 3.2m · 扩展单位）</b>：弱于泰坦监控人1.0，HP 900 · 伤害 36。普攻手臂攻击；K 核心喷射（3 秒正前方持续伤害 + 蓝色粒子）；L 飞行——升空到固定高度巡航 6 秒、不能自由控制高度，飞行期间不能攻击且禁用其它技能，可闪避地面近战和部分远程攻击，冷却 10 秒。</li>
       <li><b>大型马桶人</b>：带双层装甲裙甲、巨型水箱和排气塔的重型敌人，体型约为普通马桶人的 2.3 倍、血量极厚、移速慢。中型阶段（Stage 1）或第 4 波之后开始出现，场上最多 1–3 台，<b>击杀 +300 能量</b>（双倍加成时 +600）。</li>
+      <li><b>泰坦监控人3.0 王者归来（身高 5.4m · 监控人 Stage 7）</b>：HP 4200 · 伤害 135。全胜攒满 7200 能量进化。右臂重力枪（L：把前方 22 米锥形内的敌人拽到面前并眩晕）、左臂改进型轨道炮（H：直线 48 米贯穿，命中多个目标，冷却 5 秒）、双肩机炮（普攻自动锁定 30 米内目标连射，飞行中照样开火）、背部特斯拉线圈 + 核心喷射（K）。U 起降飞行全部保留。</li>
+      <li><b>帝国 · 普通马桶人</b>：帝国阵营目前只有这一个兵种，HP 320 · 伤害 30 · 无进化。普攻近身撕咬，<b>K 冲水突进</b>（向前猛冲 7 米撞开敌人）、<b>L 嘶吼</b>（9.5 米范围震晕 + 击退）。帝国阵营的敌人是监控人。</li>
       <li><b>监控人线</b>：小监控人 → 中型监控人 → 大型监控人 → 蜘蛛监控人 → 反寄生战车 → Stage 5 二选一（泰坦监控人1.0 / 原型机1号）→ 泰坦1.0 可再进化 <b>泰坦监控人1.0全胜</b>（Stage 6）。</li>
       <li><b>音响人线</b>：小型音响人 → 中型音响人 → 大型音响人（终点，四单元主音响头 + 双肩扬声器 + 功放背包）。</li>
       <li><b>反寄生战车（监控人 Stage 4 终点）</b>：黑色四轮装甲车 + 青蓝发光环激光炮塔，HP 760、伤害 38、移速 5.5。普攻双联机炮发射子弹，自动瞄准 26 米内最近敌人；技能 K 发射直线贯穿青蓝激光（射程 26 米、范围眩晕 1.6 秒，冷却 9 秒）。</li>
@@ -582,6 +596,6 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="config.js"></script>
-<script src="game.js?v=7.1"></script>
+<script src="game.js?v=7.2"></script>
 </body>
 </html>
