@@ -1025,6 +1025,66 @@
     return g;
   }
 
+  /* ---------- 大型马桶人：重装巨型版（击杀 +300 能量） ---------- */
+  function createToiletLarge() {
+    const g = createToilet();
+    const refs = g.userData.refs || {};
+    // 双层装甲裙甲 + 加宽底座
+    addBox(g, 1.0, 0.14, 0.62, 0, 0.16, 0.02, M.titanDark);
+    addBox(g, 0.94, 0.12, 0.56, 0, 0.3, 0.02, M.titanArmor);
+    addBox(g, 0.92, 0.42, 0.1, 0, 0.5, 0.36, M.titanArmor);
+    addBox(g, 0.5, 0.09, 0.05, 0, 0.62, 0.42, M.coreRed);
+    addBox(g, 0.2, 0.26, 0.06, -0.32, 0.48, 0.39, M.titanWhite);
+    addBox(g, 0.2, 0.26, 0.06, 0.32, 0.48, 0.39, M.titanWhite);
+    // 粗壮排污管 + 侧挂液压缸
+    addCyl(g, 0.12, 0.44, 0, 0.36, 0, M.darkMetal, 0, true);
+    [-0.44, 0.44].forEach((x) => {
+      const cyl = addCyl(g, 0.07, 0.5, x, 0.62, -0.12, M.darkMetal);
+      cyl.rotation.z = x < 0 ? 0.2 : -0.2;
+      addCyl(g, 0.09, 0.08, x, 0.86, -0.12, M.redLight, 0, true);
+    });
+    // 巨型水箱 + 双层重甲 + 排气塔
+    addBox(g, 0.86, 0.56, 0.42, 0, 1.06, -0.36, M.titanDark);
+    addBox(g, 0.92, 0.12, 0.46, 0, 1.36, -0.36, M.titanArmor);
+    addBox(g, 0.1, 0.5, 0.44, -0.46, 1.08, -0.34, M.titanWhite);
+    addBox(g, 0.1, 0.5, 0.44, 0.46, 1.08, -0.34, M.titanWhite);
+    addBox(g, 0.98, 0.07, 0.5, 0, 1.47, -0.34, M.titanGold);
+    [-0.3, 0.3].forEach((x) => {
+      const pipe = addCyl(g, 0.075, 0.62, x, 1.74, -0.46, M.darkMetal);
+      pipe.rotation.x = 0.1;
+      addCyl(g, 0.1, 0.09, x, 2.05, -0.49, M.redLight, 0.1);
+      const flame = new THREE.Mesh(GEO.cone, M.redLight);
+      flame.scale.set(0.13, 0.26, 0.13);
+      flame.position.set(x, 2.16, -0.49);
+      g.add(flame);
+    });
+    // 头顶重装铁冠 + 尖刺
+    addSphere(g, 0.62, 0.34, 0.66, 0, 1.62, 0.0, M.titanDark);
+    addBox(g, 0.56, 0.1, 0.5, 0, 1.78, 0.02, M.titanArmor);
+    addBox(g, 0.46, 0.06, 0.1, 0, 1.66, 0.3, M.redLight);
+    [-0.22, 0, 0.22].forEach((x, i) => {
+      const sp = addCone(g, 0.07, 0.3 + (i === 1 ? 0.12 : 0), x, 1.92, -0.06, M.titanWhite);
+      sp.rotation.z = x * 0.6;
+    });
+    // 巨口獠牙（加大咬合）
+    addBox(g, 0.5, 0.2, 0.06, 0, 1.46, 0.4, M.mouth);
+    [-0.16, -0.05, 0.05, 0.16].forEach((x) => {
+      const t = addCone(g, 0.05, 0.16, x, 1.36, 0.41, M.teeth, Math.PI);
+      t.rotation.x = Math.PI;
+    });
+    // 肩甲尖刺
+    [-0.62, 0.62].forEach((x) => {
+      const p2 = addBox(g, 0.24, 0.2, 0.4, x, 1.2, -0.1, M.titanArmor);
+      p2.rotation.z = x < 0 ? 0.18 : -0.18;
+      const sp = addCone(g, 0.08, 0.34, x, 1.34, -0.1, M.titanWhite, 0, x < 0 ? 0.5 : -0.5);
+      sp.rotation.x = -0.15;
+    });
+    g.userData.refs = refs;
+    g.userData.kind = 'toiletLarge';
+    g.scale.setScalar(1.92);
+    return g;
+  }
+
   /* ==================== 泰坦级 3D 模型（同人设定） ==================== */
   function addCone(parent, radius, height, x, y, z, mat, rotX = 0, rotZ = 0) {
     const m = new THREE.Mesh(GEO.cone, mat);
@@ -2092,7 +2152,7 @@
       this.enemies = [];
       this.effects = [];
       this.particles = [];
-      this.pool = { toilet: [], toiletM: [], cameraman: [] };
+      this.pool = { toilet: [], toiletM: [], toiletL: [], cameraman: [] };
       this.poolLimit = 10;
 
       this.player = {
@@ -2469,7 +2529,12 @@
           this.look.x = e.clientX;
           this.look.y = e.clientY;
           this.camYaw -= dx * 0.005;
-          if (this.firstPerson) this.camPitch = clamp(this.camPitch + dy * 0.004, -0.35, 1.0);
+          const p = this.player;
+          const flyingVictory = !!(p && p.flying && this.currentRole() === 'titan10' && p.stage >= 1);
+          if (flyingVictory) {
+            // 全胜飞行：视角上滑 = 上升，下滑 = 下降（横向拖动仍然转镜头）
+            p.flyHeight = clamp(p.flyHeight - dy * 0.02, FLY_MIN_H, FLY_MAX_H);
+          } else if (this.firstPerson) this.camPitch = clamp(this.camPitch + dy * 0.004, -0.35, 1.0);
           else this.camPitch = clamp(this.camPitch + dy * 0.004, 0.04, 0.9);
         }
       });
@@ -2921,9 +2986,15 @@
 
       if (p.group) {
         const isVehicle = p.refs && (p.refs.chariotWheels || p.refs.spiderLegs);
+        const flyingVictory = !!(p.flying && role === 'titan10' && p.stage >= 1);
         const bob = isVehicle ? 0 : Math.abs(Math.sin(p.walkT * 9)) * 0.02;
-        p.group.position.set(p.pos.x, p.pos.y + bob + p.flyOffset + p.arcY, p.pos.z);
+        const hover = flyingVictory ? Math.sin(this.time * 2.2) * 0.1 : 0;
+        p.group.position.set(p.pos.x, p.pos.y + bob + p.flyOffset + p.arcY + hover, p.pos.z);
         p.group.rotation.y = p.yaw;
+        // 飞行姿态：整机前倾，落地后回正
+        const leanTarget = flyingVictory ? 0.28 : 0;
+        p.groupLean = (p.groupLean || 0) + (leanTarget - (p.groupLean || 0)) * (1 - Math.pow(0.004, dt));
+        p.group.rotation.x = p.groupLean;
         p.group.visible = !this.firstPerson;
       }
 
@@ -2953,11 +3024,12 @@
             refs.laserRing.scale.set(rs, rs, 0.7);
           }
         } else if (refs.titan10) {
-          // 泰坦监控人1.0：持盾形态左臂举盾，空手形态双臂摆动
+          // 泰坦监控人1.0：持盾形态左臂举盾，空手形态双臂摆动；全胜飞行时腿部后收呈飞行姿态
           const swing = Math.sin(p.walkT * 7.5) * (movingNow ? 0.42 : 0.04);
-          if (refs.legL) refs.legL.rotation.x = swing;
-          if (refs.legR) refs.legR.rotation.x = -swing;
-          if (refs.armR) refs.armR.rotation.x = p.punchT <= 0 ? swing * 0.7 : refs.armR.rotation.x;
+          const jetPose = !!(p.flying && p.stage >= 1);
+          if (refs.legL) refs.legL.rotation.x = jetPose ? -0.34 + Math.sin(this.time * 2.2) * 0.05 : swing;
+          if (refs.legR) refs.legR.rotation.x = jetPose ? -0.46 + Math.sin(this.time * 2.2 + 0.9) * 0.05 : -swing;
+          if (refs.armR) refs.armR.rotation.x = jetPose ? (p.punchT > 0 ? refs.armR.rotation.x : -0.18) : (p.punchT <= 0 ? swing * 0.7 : refs.armR.rotation.x);
           if (refs.armL) {
             if (p.form === 2) {
               refs.armL.rotation.x = p.pounce ? -0.8 : -swing * 0.7;
@@ -2971,9 +3043,10 @@
           if (refs.coreMat) refs.coreMat.emissiveIntensity = p.coreT > 0 ? 3.4 + Math.sin(this.time * 34) * 0.9 : 1.9 + Math.sin(this.time * 3.2) * 0.35;
           if (refs.jetFlames) {
             refs.jetFlames.forEach((f, i) => {
-              f.visible = p.coreT <= 0;
-              const s = 0.75 + Math.sin(this.time * 8 + i * 1.7) * 0.16;
-              if (f.scale) f.scale.y = 0.44 * s;
+              const flyingBig = !!p.flying && p.stage >= 1;
+              f.visible = flyingBig ? true : (p.coreT <= 0 && p.stage < 1);
+              const s = flyingBig ? (1.5 + Math.sin(this.time * 26 + i * 1.7) * 0.28) : (0.75 + Math.sin(this.time * 8 + i * 1.7) * 0.16);
+              if (f.scale) f.scale.y = (flyingBig ? 0.5 : 0.44) * s;
             });
           }
           if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.2) * 0.04;
@@ -3333,9 +3406,18 @@
       p.kills += 1;
       p.hp = Math.min(p.maxHp, p.hp + 3);
       const buffed = Date.now() < this.buffUntil;
-      const gain = (e.medium ? 100 : (14 + this.wave * 2)) * (buffed ? 2 : 1);
+      const gain = (e.large ? 300 : (e.medium ? 100 : (14 + this.wave * 2))) * (buffed ? 2 : 1);
       this.addXp(gain);
-      if (e.medium) {
+      if (e.large) {
+        this.ringEffect(e.group.position, 0xff2b4d, 12.5, 1.0);
+        this.ringEffect(e.group.position, 0xffc857, 7.5, 0.8);
+        this.ringEffect(e.group.position, 0xff5646, 4.5, 0.6);
+        this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.6, e.group.position.z), 0xffb3bd, 46, 8.5);
+        this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.0, e.group.position.z), 0xffd98a, 24, 6.0);
+        this.shake = Math.max(this.shake, 0.5);
+        flashScreen();
+        toast(`击杀大型马桶人 · 能量 +${gain}${buffed ? '（2×加成）' : ''}`, 'good');
+      } else if (e.medium) {
         this.ringEffect(e.group.position, 0xffc857, 8.5, 0.8);
         this.ringEffect(e.group.position, 0xff5646, 5.5, 0.6);
         this.spawnParticles(new THREE.Vector3(e.group.position.x, 1.1, e.group.position.z), 0xffd98a, 30, 6);
@@ -3532,9 +3614,23 @@
       const kind = faction === 'empire' ? 'cameraman' : 'toilet';
       const pStage = p.stage || 0;
 
+      // 大型马桶人：中型阶段（Stage 1）或第 4 波之后就会登场，击杀 +300 能量
+      let isLarge = false;
+      if (kind === 'toilet' && (pStage >= 1 || this.wave >= 4) && !initial) {
+        let bigAlive = 0;
+        for (let i = 0; i < this.enemies.length; i++) {
+          const en = this.enemies[i];
+          if (!en.dying && en.large) bigAlive += 1;
+        }
+        const bigCap = Math.min(1 + Math.floor(this.wave / 5), 3);
+        if (bigAlive < bigCap && Math.random() < (pStage >= 2 ? 0.34 : 0.2)) {
+          isLarge = true;
+          if (bigAlive === 0) toast('大型马桶人出现了 · 击杀 +300 能量', 'bad');
+        }
+      }
       // 中型马桶人：只在中型 / 大型（含蜘蛛）阶段刷新
       let isMedium = false;
-      if (kind === 'toilet' && pStage >= 1 && !initial) {
+      if (kind === 'toilet' && pStage >= 1 && !initial && !isLarge) {
         let medAlive = 0;
         for (let i = 0; i < this.enemies.length; i++) {
           const en = this.enemies[i];
@@ -3554,49 +3650,51 @@
         if (!this.pointBlocked(x, z, 1.1)) break;
       }
 
-      const bucket = kind + (isMedium ? 'M' : '');
+      const bucket = kind + (isLarge ? 'L' : (isMedium ? 'M' : ''));
       const pool = this.pool[bucket] || (this.pool[bucket] = []);
       let group = pool.pop();
       if (!group) {
         if (kind === 'toilet') {
-          group = isMedium ? createToiletMedium() : createToilet();
+          group = isLarge ? createToiletLarge() : (isMedium ? createToiletMedium() : createToilet());
         } else {
           group = createCameraman(0, { hostile: true });
           group.scale.multiplyScalar(0.62);
         }
         const blob = new THREE.Mesh(GEO.circle, M.blob);
         blob.rotation.x = -Math.PI / 2;
-        const bs = isMedium ? 1.25 : 0.85;
+        const bs = isLarge ? 1.8 : (isMedium ? 1.25 : 0.85);
         blob.scale.set(bs, bs, bs);
         blob.position.y = 0.02;
         group.add(blob);
       }
       group.position.set(x, 0, z);
       group.rotation.set(0, Math.random() * Math.PI * 2, 0);
-      group.scale.setScalar(kind === 'toilet' ? (isMedium ? 1.34 : 0.84) : 0.62);
+      group.scale.setScalar(kind === 'toilet' ? (isLarge ? 1.92 : (isMedium ? 1.34 : 0.84)) : 0.62);
       group.visible = true;
       const refs = group.userData.refs || {};
       if (refs.head) refs.head.rotation.set(0, 0, 0);
       if (refs.mouth) refs.mouth.scale.set(1, 1, 1);
 
       this.scene.add(group);
-      const hp = isMedium
-        ? Math.round((32 + this.wave * 4 + pStage * 18) * 4.2 + 60)
-        : Math.round(32 + this.wave * 4 + pStage * 18);
-      const dmg = isMedium
-        ? +(9 + this.wave * 0.9 + pStage * 2.2).toFixed(1)
-        : +(6 + this.wave * 0.7 + pStage * 1.7).toFixed(1);
+      const baseHp = Math.round(32 + this.wave * 4 + pStage * 18);
+      const hp = isLarge
+        ? Math.round((baseHp * 10.5) + 320)
+        : (isMedium ? Math.round(baseHp * 4.2 + 60) : baseHp);
+      const dmg = isLarge
+        ? +(13 + this.wave * 1.3 + pStage * 2.8).toFixed(1)
+        : (isMedium ? +(9 + this.wave * 0.9 + pStage * 2.2).toFixed(1) : +(6 + this.wave * 0.7 + pStage * 1.7).toFixed(1));
       this.enemies.push({
         group,
         kind,
         bucket,
         medium: isMedium,
-        xp: isMedium ? 100 : null,
+        large: isLarge,
+        xp: isLarge ? 300 : (isMedium ? 100 : null),
         hp,
         maxHp: hp,
-        speed: Math.min((isMedium ? 2.9 : 3.6) + pStage * 0.12, 4.4),
+        speed: Math.min((isLarge ? 2.55 : (isMedium ? 2.9 : 3.6)) + pStage * 0.12, isLarge ? 3.4 : 4.4),
         dmg,
-        radius: isMedium ? 0.74 : 0.48,
+        radius: isLarge ? 1.05 : (isMedium ? 0.74 : 0.48),
         attackCd: 1 + Math.random(),
         stun: 0,
         dying: false,
@@ -3608,7 +3706,7 @@
         refs
       });
 
-      this.ringEffect(new THREE.Vector3(x, 0, z), isMedium ? 0xffa53d : (kind === 'toilet' ? 0x8a2c3a : 0x2b7f95), isMedium ? 3.4 : 2.2, isMedium ? 0.8 : 0.55);
+      this.ringEffect(new THREE.Vector3(x, 0, z), isLarge ? 0xff2b4d : (isMedium ? 0xffa53d : (kind === 'toilet' ? 0x8a2c3a : 0x2b7f95)), isLarge ? 5.2 : (isMedium ? 3.4 : 2.2), isLarge ? 1.0 : (isMedium ? 0.8 : 0.55));
       if (!initial) AudioFX.spawn();
     }
 
@@ -3665,7 +3763,8 @@
 
         e.attackCd -= dt;
 
-        if (dist > 1.85) {
+        const reach = 1.85 + Math.max(0, (e.radius || 0.48) - 0.48);
+        if (dist > reach) {
           let mx = dirX;
           let mz = dirZ;
           for (let j = 0; j < this.enemies.length; j++) {
@@ -4774,7 +4873,7 @@
     syncRoleUI('titan10', p.stage, p.form);
     this.updateStageUI();
     this.updateHUD(true);
-    toast(`全胜起飞（${p.flyHeight.toFixed(1)}m）：↑↓ 调高度，H 手炮，U 降落`, 'good');
+    toast(`全胜起飞（${p.flyHeight.toFixed(1)}m）：视角上滑上升 / 下滑下降，H 手炮，U 降落`, 'good');
   };
 
   /* ==================== 泰坦监控人1.0 / 原型机1号 技能实现 ==================== */
@@ -5292,6 +5391,7 @@
       else if (kind === 'spk2') g = createSpeakerman(2);
       else if (kind === 'chariot') g = createAntiParasiteChariot();
       else if (kind === 'toiletMedium') g = createToiletMedium();
+      else if (kind === 'toiletLarge') g = createToiletLarge();
     }
     if (!g) {
       this.testModel = null;
@@ -5311,7 +5411,7 @@
 
   const TEST_ROLE_NAMES = {
     titanMonitor: '泰坦监控人3.0 初代', titan10: '泰坦监控人1.0', proto1: '原型机1号', titanTV: '泰坦电视2.5', titanDamaged: '泰坦监控2.5 超战损',
-    spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', chariot: '反寄生战车', toiletMedium: '中型马桶人（敌方模型）'
+    spider: '蜘蛛监控人', cam2: '大型监控人', spk2: '大型音响人', chariot: '反寄生战车', toiletMedium: '中型马桶人（敌方模型）', toiletLarge: '大型马桶人（敌方模型）'
   };
 
   Game.prototype.updateMultiplayerUI = function () {
@@ -6804,7 +6904,7 @@
     CANNON_CD,
     FLY_MIN_H,
     FLY_MAX_H,
-    models: { createCameraman, createSpeakerman, createSpiderCameraman, createAntiParasiteChariot, createToilet, createToiletMedium },
+    models: { createCameraman, createSpeakerman, createSpiderCameraman, createAntiParasiteChariot, createToilet, createToiletMedium, createToiletLarge },
     music: Music,
     enterGame,
     saveNow,
