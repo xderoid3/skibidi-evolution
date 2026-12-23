@@ -1919,12 +1919,13 @@
     const glowSoft = new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.55 });
 
     // 3.0 双持重武器：原防暴盾与手炮收起
-    if (refs.shield) refs.shield.visible = false;
+    if (refs.shield) { refs.shield.visible = false; refs.hasShield = false; }
     if (refs.cannonArm) refs.cannonArm.visible = false;
 
     // 右臂：重力枪（粗炮筒 + 三道光环 + 吸能口）
     if (refs.armR) {
       const grav = new THREE.Group();
+      const inv = 1 / (g.scale.x || 1);
       grav.position.set(0, -1.0, 0.05);
       refs.armR.add(grav);
       addBox(grav, 0.5, 0.5, 0.5, 0, 0.06, 0, armor);
@@ -1935,12 +1936,12 @@
       [0.18, 0.44, 0.7].forEach((z, i) => {
         const r = new THREE.Mesh(GEO.torus, i === 1 ? glow : glowSoft);
         r.rotation.x = Math.PI / 2;
-        r.scale.set(0.34, 0.34, 0.34);
+        r.scale.set(0.22, 0.22, 0.22);
         r.position.set(0, 0, z);
         grav.add(r);
       });
       const mouth = new THREE.Mesh(GEO.ringLens, glow);
-      mouth.scale.set(0.58, 0.58, 0.3);
+      mouth.scale.set(0.32, 0.32, 0.24);
       mouth.position.set(0, 0, 0.92);
       grav.add(mouth);
       const mz = new THREE.Object3D();
@@ -1964,7 +1965,7 @@
       [0.42, 0.82, 1.22].forEach((z, i) => {
         const r = new THREE.Mesh(GEO.torus, i % 2 ? glowSoft : glow);
         r.rotation.x = Math.PI / 2;
-        r.scale.set(0.27, 0.27, 0.27);
+        r.scale.set(0.19, 0.19, 0.19);
         r.position.set(0, 0.02, z);
         rail.add(r);
       });
@@ -2001,7 +2002,7 @@
         [0.12, 0.38, 0.64].forEach((y, i) => {
           const r = new THREE.Mesh(GEO.torus, i % 2 ? glowSoft : glow);
           r.rotation.x = Math.PI / 2;
-          r.scale.set(0.2, 0.2, 0.2);
+          r.scale.set(0.14, 0.14, 0.14);
           r.position.set(0, y, 0);
           coil.add(r);
         });
@@ -2239,6 +2240,14 @@
           this.group = createAntiParasiteChariot();
           this.group.scale.setScalar(0.45);
           this.group.position.y = 0.72;
+        } else if (r === 'toilet') {
+          this.group = createToiletPlayer();
+          this.group.scale.setScalar(1.12);
+          this.group.position.y = 0.05;
+        } else if (r === 'titan10k') {
+          this.group = createTitan10King();
+          this.group.scale.setScalar(0.3);
+          this.group.position.y = 0.55;
         } else this.group = createCameraman(1);
       } catch (e) {
         this.group = createCameraman(1);
@@ -2594,7 +2603,7 @@
         p.refs = p.refs || {};
         const tallV = role === 'titan10' && st >= 1;
         p.coreHeight = p.refs.coreHeight || (tallV ? 3.05 : (role === 'titan10' ? 2.6 : 2.05));
-        if (role === 'titan10' && p.refs.shield) p.refs.shield.visible = p.form !== 2;
+        if (role === 'titan10' && p.refs.shield) p.refs.shield.visible = p.refs.hasShield !== false && p.form !== 2;
         if (p.refs.jetFlames) p.refs.jetFlames.forEach((f) => { f.visible = !!(p.flying && (role === 'proto1' || tallV)); });
       }
     }
@@ -3206,7 +3215,7 @@
               refs.armL.rotation.z = jetPose ? 0.22 : 0.1;
             }
           }
-          if (refs.shield) refs.shield.visible = p.form !== 2;
+          if (refs.shield) refs.shield.visible = refs.hasShield !== false && p.form !== 2;
           if (refs.coreMat) refs.coreMat.emissiveIntensity = p.coreT > 0 ? 3.4 + Math.sin(this.time * 34) * 0.9 : 1.9 + Math.sin(this.time * 3.2) * 0.35;
           if (refs.jetFlames) {
             refs.jetFlames.forEach((f, i) => {
@@ -4172,7 +4181,7 @@
         p.group.position.set(0, 0, 0);
         p.group.visible = !this.firstPerson;
       }
-      if (p.refs && p.refs.shield) p.refs.shield.visible = true;
+      if (p.refs && p.refs.shield) p.refs.shield.visible = p.refs.hasShield !== false && p.form !== 2;
       if (p.refs && p.refs.jetFlames) p.refs.jetFlames.forEach((f) => { f.visible = false; });
       syncRoleUI(this.currentRole(), p.stage, p.form);
       this.updateStageUI();
@@ -5311,7 +5320,7 @@
     p.attackTimer = 0;
     p.punchT = 0;
     p.attackCd = Math.max(p.attackCd || 0, 0.25);
-    if (p.refs && p.refs.shield) p.refs.shield.visible = p.form !== 2;
+    if (p.refs && p.refs.shield) p.refs.shield.visible = p.refs.hasShield !== false && p.form !== 2;
     if (p.refs && p.refs.armL) p.refs.armL.rotation.x = p.form === 1 ? -0.3 : 0;
     AudioFX.ui();
     this.ringEffect(p.pos, p.form === 1 ? 0x4fe3ff : 0xffc857, 4.0, 0.45);
@@ -7023,6 +7032,15 @@
         if (rl) rl.classList.toggle('empire-mode', S.pendingFaction === 'empire');
         showScreen('role');
         Preview.start();
+        if (S.pendingFaction === 'empire') {
+          Preview.setRole('toilet');
+          const pn0 = $('#preview-name'); if (pn0) pn0.textContent = '普通马桶人';
+          const pnote0 = $('#preview-note'); if (pnote0) pnote0.textContent = '帝国唯一兵种 · 无进化';
+        } else {
+          Preview.setRole('cameraman');
+          const pn1 = $('#preview-name'); if (pn1) pn1.textContent = '监控人';
+          const pnote1 = $('#preview-note'); if (pnote1) pnote1.textContent = '小 → 中型 → 大型 → 蜘蛛 → 反寄生战车 → 泰坦 → 王者归来';
+        }
       });
     });
 
