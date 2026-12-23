@@ -2494,7 +2494,7 @@
       canvas.addEventListener('pointerdown', (e) => {
         if (S.screen !== 'game') return;
         AudioFX.ensure();
-        canvas.setPointerCapture(e.pointerId);
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* 某些浏览器/合成事件不支持捕获 */ }
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         const isTouch = e.pointerType === 'touch';
         if (isTouch && e.clientX < window.innerWidth * 0.45) {
@@ -2507,10 +2507,17 @@
         } else {
           this.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
         }
+        const vp = this.player;
+        if (this.pointers.size >= 2 && vp && vp.flying && this.currentRole() === 'titan10' && vp.stage >= 1) {
+          let sum = 0;
+          this.pointers.forEach((pt) => { sum += pt.y; });
+          this.altGesture = { y: sum / this.pointers.size };
+        }
       });
 
       canvas.addEventListener('pointermove', (e) => {
         if (!this.pointers.has(e.pointerId)) return;
+        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.joy && this.joy.id === e.pointerId) {
           let dx = e.clientX - this.joy.cx;
           let dy = e.clientY - this.joy.cy;
@@ -2524,6 +2531,12 @@
           this.input.joyX = dx / max;
           this.input.joyY = dy / max;
         } else if (this.look && this.look.id === e.pointerId) {
+          const pv = this.player;
+          if (!this.altGesture && this.pointers.size >= 2 && pv && pv.flying && this.currentRole() === 'titan10' && pv.stage >= 1) {
+            let sum0 = 0;
+            this.pointers.forEach((pt) => { sum0 += pt.y; });
+            this.altGesture = { y: sum0 / this.pointers.size };
+          }
           const dx = e.clientX - this.look.x;
           const dy = e.clientY - this.look.y;
           this.look.x = e.clientX;
@@ -2531,16 +2544,25 @@
           this.camYaw -= dx * 0.005;
           const p = this.player;
           const flyingVictory = !!(p && p.flying && this.currentRole() === 'titan10' && p.stage >= 1);
-          if (flyingVictory) {
-            // 全胜飞行：视角上滑 = 上升，下滑 = 下降（横向拖动仍然转镜头）
-            p.flyHeight = clamp(p.flyHeight - dy * 0.02, FLY_MIN_H, FLY_MAX_H);
-          } else if (this.firstPerson) this.camPitch = clamp(this.camPitch + dy * 0.004, -0.35, 1.0);
+          // 双指竖直拖动：飞行中调高度（不抢单指视角）
+          if (flyingVictory && this.altGesture && this.pointers.size >= 2) {
+            let sum = 0;
+            this.pointers.forEach((pt) => { sum += pt.y; });
+            const avgY = sum / this.pointers.size;
+            p.flyHeight = clamp(p.flyHeight - (avgY - this.altGesture.y) * 0.02, FLY_MIN_H, FLY_MAX_H);
+            this.altGesture.y = avgY;
+            return;
+          }
+          // 单指：视角完全自由上下滑动（飞行时俯仰范围放宽，可以抬头看天/低头看地）
+          if (this.firstPerson) this.camPitch = clamp(this.camPitch + dy * 0.004, -0.5, 1.15);
+          else if (flyingVictory) this.camPitch = clamp(this.camPitch + dy * 0.004, -0.22, 1.15);
           else this.camPitch = clamp(this.camPitch + dy * 0.004, 0.04, 0.9);
         }
       });
 
       const endPointer = (e) => {
         this.pointers.delete(e.pointerId);
+        if (this.pointers.size < 2) this.altGesture = null;
         if (this.joy && this.joy.id === e.pointerId) {
           this.joy = null;
           this.input.joyX = 0;
@@ -2991,8 +3013,9 @@
         const hover = flyingVictory ? Math.sin(this.time * 2.2) * 0.1 : 0;
         p.group.position.set(p.pos.x, p.pos.y + bob + p.flyOffset + p.arcY + hover, p.pos.z);
         p.group.rotation.y = p.yaw;
-        // 飞行姿态：整机前倾，落地后回正
-        const leanTarget = flyingVictory ? 0.28 : 0;
+        // 飞行姿态：悬停时轻微前倾，向前飞时前倾加大（像真的在"飞"而不是被扶起来站着）
+        const spd = p.speed > 0.1 ? Math.min(1, Math.hypot(this.input.joyX || 0, this.input.joyY || 0) + (wasMoving ? 0.55 : 0)) : 0;
+        const leanTarget = flyingVictory ? (0.2 + spd * 0.3) : 0;
         p.groupLean = (p.groupLean || 0) + (leanTarget - (p.groupLean || 0)) * (1 - Math.pow(0.004, dt));
         p.group.rotation.x = p.groupLean;
         p.group.visible = !this.firstPerson;
@@ -3027,16 +3050,20 @@
           // 泰坦监控人1.0：持盾形态左臂举盾，空手形态双臂摆动；全胜飞行时腿部后收呈飞行姿态
           const swing = Math.sin(p.walkT * 7.5) * (movingNow ? 0.42 : 0.04);
           const jetPose = !!(p.flying && p.stage >= 1);
-          if (refs.legL) refs.legL.rotation.x = jetPose ? -0.34 + Math.sin(this.time * 2.2) * 0.05 : swing;
-          if (refs.legR) refs.legR.rotation.x = jetPose ? -0.46 + Math.sin(this.time * 2.2 + 0.9) * 0.05 : -swing;
-          if (refs.armR) refs.armR.rotation.x = jetPose ? (p.punchT > 0 ? refs.armR.rotation.x : -0.18) : (p.punchT <= 0 ? swing * 0.7 : refs.armR.rotation.x);
+          const tSway = Math.sin(this.time * 1.8) * 0.02;
+          if (refs.legL) refs.legL.rotation.x = jetPose ? (-0.02 + tSway) : swing;
+          if (refs.legR) refs.legR.rotation.x = jetPose ? (-0.12 - tSway) : -swing;
+          if (refs.torso) refs.torso.rotation.x = jetPose ? (0.1 + Math.sin(this.time * 1.6) * 0.012) : 0;
+          if (refs.head) refs.head.rotation.x = jetPose ? -(p.groupLean || 0.3) * 0.85 : 0;
+          if (refs.armR) refs.armR.rotation.x = jetPose ? (p.punchT > 0 ? refs.armR.rotation.x : -0.3) : (p.punchT <= 0 ? swing * 0.7 : refs.armR.rotation.x);
+          if (refs.armR) refs.armR.rotation.z = jetPose ? -0.2 : 0;
           if (refs.armL) {
             if (p.form === 2) {
               refs.armL.rotation.x = p.pounce ? -0.8 : -swing * 0.7;
               refs.armL.rotation.z = 0;
             } else {
-              refs.armL.rotation.x = p.punchT > 0 && p.form === 1 ? refs.armL.rotation.x : -0.3 - swing * 0.08;
-              refs.armL.rotation.z = 0.1;
+              refs.armL.rotation.x = jetPose ? -0.26 : (p.punchT > 0 && p.form === 1 ? refs.armL.rotation.x : -0.3 - swing * 0.08);
+              refs.armL.rotation.z = jetPose ? 0.22 : 0.1;
             }
           }
           if (refs.shield) refs.shield.visible = p.form !== 2;
@@ -3045,8 +3072,17 @@
             refs.jetFlames.forEach((f, i) => {
               const flyingBig = !!p.flying && p.stage >= 1;
               f.visible = flyingBig ? true : (p.coreT <= 0 && p.stage < 1);
-              const s = flyingBig ? (1.5 + Math.sin(this.time * 26 + i * 1.7) * 0.28) : (0.75 + Math.sin(this.time * 8 + i * 1.7) * 0.16);
-              if (f.scale) f.scale.y = (flyingBig ? 0.5 : 0.44) * s;
+              if (flyingBig) {
+                // 飞行时收细拉长、往下挪一点，像真实推进器焰流而不是胸前刀片
+                const s = 1 + Math.sin(this.time * 26 + i * 1.7) * 0.18;
+                if (f.scale) f.scale.set(0.14, 0.46 * s, 0.14);
+                f.position.set(f.position.x, -0.62, -0.6);
+                if (f.material) f.material.opacity = 0.55;
+              } else {
+                if (f.scale) f.scale.set(0.23, 0.44 * (0.75 + Math.sin(this.time * 8 + i * 1.7) * 0.16), 0.23);
+                f.position.set(f.position.x, -0.03, -0.58);
+                if (f.material) f.material.opacity = 0.72;
+              }
             });
           }
           if (refs.head) refs.head.rotation.y = Math.sin(this.time * 1.2) * 0.04;
