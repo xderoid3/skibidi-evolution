@@ -2442,3 +2442,15 @@ body.touch .hud-tip { display: none; }
   .hud-extra.is-victory .action-btn.fly { width: 48px; height: 48px; }
   .hud-extra.is-victory .action-btn.alt { width: 40px; height: 40px; }
 }
+
+/* ==================== v7.2 帝国兵种 + 王者归来 ==================== */
+.role-card.empire-only { display: none; }
+.role-list.empire-mode .role-card:not(.empire-only) { display: none; }
+.role-list.empire-mode .role-card.empire-only { display: flex; }
+.role-card.toilet-card { border-color: rgba(255, 196, 87, 0.35); }
+.role-card.toilet-card:hover { border-color: rgba(255, 196, 87, 0.7); box-shadow: 0 0 22px rgba(255, 196, 87, 0.16); }
+.role-card.toilet-card .role-arrow { color: #ffc857; }
+
+.evo-label.king { color: #8fe9ff; border-color: rgba(111, 240, 255, 0.35); }
+.evo-step.king { border-color: rgba(111, 240, 255, 0.4); background: linear-gradient(150deg, rgba(12, 34, 48, 0.95), rgba(6, 14, 22, 0.95)); }
+.evo-step.king b { color: #d8fbff; }

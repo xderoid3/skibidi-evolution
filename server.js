@@ -234,8 +234,8 @@ function writeSave(id, save) {
 
 const NAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_\-]{2,12}$/;
 const FACTION_WHITELIST = new Set(['alliance', 'empire']);
-const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman', 'chariot', 'titan10', 'proto1']);
-const ROLE_MAX_STAGE = { cameraman: 4, tvman: 3, speakerman: 2, chariot: 0, titan10: 1, proto1: 0 };
+const ROLE_WHITELIST = new Set(['cameraman', 'tvman', 'speakerman', 'chariot', 'titan10', 'proto1', 'toilet']);
+const ROLE_MAX_STAGE = { cameraman: 4, tvman: 3, speakerman: 2, chariot: 0, titan10: 2, proto1: 0, toilet: 0 };
 function maxStageForRole(role) {
   return Object.prototype.hasOwnProperty.call(ROLE_MAX_STAGE, role) ? ROLE_MAX_STAGE[role] : 3;
 }
