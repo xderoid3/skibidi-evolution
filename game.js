@@ -1906,114 +1906,162 @@
     return g;
   }
 
-  /** 泰坦监控人3.0「王者归来」：右臂重力枪 + 左臂改进型轨道炮 + 双肩机炮 + 背部特斯拉线圈（身高 5.4m） */
+  /** 泰坦监控人3.0「王者归来」：全新建制装甲（≠战损）——重力枪 + 改进型轨道炮 + 双肩机炮 + 特斯拉线圈（身高 5.4m） */
   function createTitan10King() {
-    const g = createTitan10Victory();
+    const g = createTitan10();            // 干净骨架（可动结构沿用 1.0）
     const refs = g.userData.refs;
     refs.titan10k = true;
-    const gold = new THREE.MeshStandardMaterial({ color: 0xf0c14b, roughness: 0.28, metalness: 0.95 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0x9aa6b6, roughness: 0.28, metalness: 0.9 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x0a0c11, roughness: 0.5, metalness: 0.6 });
-    const armor = new THREE.MeshStandardMaterial({ color: 0x2f3745, roughness: 0.36, metalness: 0.85 });
-    const glow = new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.95 });
-    const glowSoft = new THREE.MeshBasicMaterial({ color: 0x4fe3ff, transparent: true, opacity: 0.55 });
-
-    // 3.0 双持重武器：原防暴盾与手炮收起
     if (refs.shield) { refs.shield.visible = false; refs.hasShield = false; }
-    if (refs.cannonArm) refs.cannonArm.visible = false;
 
-    // 右臂：重力枪（粗炮筒 + 三道光环 + 吸能口）
+    const armor = new THREE.MeshStandardMaterial({ color: 0x55647f, roughness: 0.3, metalness: 0.82 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xa9bacd, roughness: 0.26, metalness: 0.92 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0xf3c95c, roughness: 0.25, metalness: 0.98, emissive: 0x2a1c00, emissiveIntensity: 0.45 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x11161f, roughness: 0.45, metalness: 0.7 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.95 });
+    const glowSoft = new THREE.MeshBasicMaterial({ color: 0x35c8ff, transparent: true, opacity: 0.5 });
+
+    const torso = refs.torso;
+    const head = refs.head;
+
+    if (torso) {
+      // 旧核心外环收起，换全新 3.0 核心护罩
+      torso.children.forEach((c) => {
+        if (c.isMesh && c.geometry === GEO.ringLens && Math.abs(c.position.y - 0.62) < 0.06) c.visible = false;
+      });
+      // 3.0 核心护口：小而精，不做大盘面
+      addBox(torso, 0.5, 0.4, 0.1, 0, 0.62, 0.3, dark);
+      const oring = new THREE.Mesh(GEO.torus, trim);
+      oring.rotation.x = Math.PI / 2;
+      oring.scale.set(0.075, 0.075, 0.075);
+      oring.position.set(0, 0.62, 0.35);
+      torso.add(oring);
+
+      // V 形亮钢胸甲
+      addBox(torso, 0.3, 0.68, 0.1, -0.27, 0.66, 0.29, steel).rotation.z = 0.28;
+      addBox(torso, 0.3, 0.68, 0.1, 0.27, 0.66, 0.29, steel).rotation.z = -0.28;
+      addBox(torso, 0.98, 0.1, 0.62, 0, 0.97, 0, trim);
+      addBox(torso, 0.14, 0.46, 0.08, 0, 0.62, 0.31, dark);
+      // 腰部裙甲三片
+      [-0.42, 0, 0.42].forEach((x, i) => {
+        const sk = addBox(torso, 0.34, 0.32, 0.12, x, -0.22, i === 1 ? 0.3 : 0.26, armor);
+        sk.rotation.x = 0.12;
+      });
+    }
+
+    // 双肩：宽肩甲 + 三管机炮
+    refs.miniMuzzles = [];
+    if (torso) {
+      [-1, 1].forEach((sx) => {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(sx * 0.6, 1.0, 0);
+        torso.add(shoulder);
+        addBox(shoulder, 0.5, 0.3, 0.66, 0, 0, 0, armor);
+        addBox(shoulder, 0.54, 0.1, 0.7, 0, 0.18, 0, steel);
+        addBox(shoulder, 0.12, 0.26, 0.5, sx * 0.26, -0.14, 0, trim);
+        const gun = new THREE.Group();
+        gun.position.set(0, -0.06, 0.3);
+        shoulder.add(gun);
+        addBox(gun, 0.3, 0.24, 0.3, 0, 0, 0.06, dark);
+        [-0.09, 0, 0.09].forEach((bx) => addCyl(gun, 0.045, 0.5, bx, 0, 0.46, steel, Math.PI / 2));
+        addBox(gun, 0.32, 0.05, 0.06, 0, 0.07, 0.68, glow);
+        const mz = new THREE.Object3D();
+        mz.position.set(0, 0, 0.73);
+        gun.add(mz);
+        refs.miniMuzzles.push(mz);
+      });
+
+      // 背部特斯拉线圈
+      [-1, 1].forEach((sx) => {
+        const coil = new THREE.Group();
+        coil.position.set(sx * 0.26, 0.52, -0.44);
+        torso.add(coil);
+        addCyl(coil, 0.07, 0.7, 0, 0.35, 0, steel);
+        addCyl(coil, 0.11, 0.1, 0, 0.71, 0, trim);
+        [0.1, 0.3, 0.5].forEach((y) => {
+          const r = new THREE.Mesh(GEO.torus, glowSoft);
+          r.rotation.x = Math.PI / 2;
+          r.scale.set(0.075, 0.075, 0.075);
+          r.position.set(0, y, 0);
+          coil.add(r);
+        });
+        addBox(coil, 0.24, 0.34, 0.2, 0, -0.1, 0.03, armor);
+      });
+    }
+
+    // 右臂：重力枪（粗炮筒 + 三道蓝环 + 吸能口）
     if (refs.armR) {
+      addBox(refs.armR, 0.4, 0.5, 0.42, 0, -0.86, 0, armor);
       const grav = new THREE.Group();
-      const inv = 1 / (g.scale.x || 1);
-      grav.position.set(0, -1.0, 0.05);
+      grav.position.set(0, -1.22, 0.02);
       refs.armR.add(grav);
-      addBox(grav, 0.5, 0.5, 0.5, 0, 0.06, 0, armor);
-      addBox(grav, 0.56, 0.1, 0.56, 0, 0.3, 0, gold);
-      addCyl(grav, 0.26, 0.92, 0, 0, 0.44, steel, Math.PI / 2);
-      addCyl(grav, 0.31, 0.1, 0, 0, 0.18, dark, Math.PI / 2);
-      addCyl(grav, 0.31, 0.1, 0, 0, 0.7, dark, Math.PI / 2);
-      [0.18, 0.44, 0.7].forEach((z, i) => {
+      addBox(grav, 0.44, 0.44, 0.44, 0, 0.02, 0.05, armor);
+      addBox(grav, 0.48, 0.1, 0.48, 0, 0.26, 0.05, trim);
+      addCyl(grav, 0.2, 1.0, 0, 0.02, 0.55, steel, Math.PI / 2);
+      addCyl(grav, 0.23, 0.12, 0, 0.02, 0.16, dark, Math.PI / 2);
+      addCyl(grav, 0.23, 0.12, 0, 0.02, 0.94, dark, Math.PI / 2);
+      [0.24, 0.55, 0.86].forEach((z, i) => {
         const r = new THREE.Mesh(GEO.torus, i === 1 ? glow : glowSoft);
         r.rotation.x = Math.PI / 2;
-        r.scale.set(0.22, 0.22, 0.22);
-        r.position.set(0, 0, z);
+        r.scale.set(0.16, 0.16, 0.16);
+        r.position.set(0, 0.02, z);
         grav.add(r);
       });
-      const mouth = new THREE.Mesh(GEO.ringLens, glow);
-      mouth.scale.set(0.32, 0.32, 0.24);
-      mouth.position.set(0, 0, 0.92);
+      const mouth = new THREE.Mesh(GEO.torus, glow);
+      mouth.rotation.x = Math.PI / 2;
+      mouth.scale.set(0.13, 0.13, 0.13);
+      mouth.position.set(0, 0.02, 1.0);
       grav.add(mouth);
       const mz = new THREE.Object3D();
-      mz.position.set(0, 0, 1.02);
+      mz.position.set(0, 0.02, 1.06);
       grav.add(mz);
       refs.gravMuzzle = mz;
     }
 
     // 左臂：改进型轨道炮（双导轨 + 能量环）
     if (refs.armL) {
+      addBox(refs.armL, 0.4, 0.5, 0.42, 0, -0.86, 0, armor);
       const rail = new THREE.Group();
-      rail.position.set(0, -1.0, 0.05);
+      rail.position.set(0, -1.22, 0.02);
       refs.armL.add(rail);
-      addBox(rail, 0.46, 0.46, 0.5, 0, 0.05, 0, armor);
-      addBox(rail, 0.5, 0.09, 0.54, 0, 0.28, 0, gold);
-      addBox(rail, 0.38, 0.24, 0.34, 0, 0.02, 0.04, dark);
-      [-0.14, 0.14].forEach((x) => {
-        addBox(rail, 0.07, 0.12, 1.5, x, 0.02, 0.72, steel);
-        addBox(rail, 0.045, 0.05, 1.36, x, 0.02, 0.74, glow);
+      addBox(rail, 0.44, 0.42, 0.46, 0, 0.02, 0.05, armor);
+      addBox(rail, 0.48, 0.1, 0.5, 0, 0.24, 0.05, trim);
+      [-0.17, 0.17].forEach((x) => {
+        addBox(rail, 0.09, 0.14, 1.5, x, 0.02, 0.75, steel);
+        addBox(rail, 0.045, 0.05, 1.36, x, 0.02, 0.78, glow);
       });
-      [0.42, 0.82, 1.22].forEach((z, i) => {
+      addBox(rail, 0.3, 0.1, 1.2, 0, -0.1, 0.7, dark);
+      [0.35, 0.75, 1.15].forEach((z, i) => {
         const r = new THREE.Mesh(GEO.torus, i % 2 ? glowSoft : glow);
         r.rotation.x = Math.PI / 2;
-        r.scale.set(0.19, 0.19, 0.19);
+        r.scale.set(0.11, 0.11, 0.11);
         r.position.set(0, 0.02, z);
         rail.add(r);
       });
       const rz = new THREE.Object3D();
-      rz.position.set(0, 0.02, 1.46);
+      rz.position.set(0, 0.02, 1.52);
       rail.add(rz);
       refs.railMuzzle = rz;
     }
 
-    refs.miniMuzzles = [];
-    if (refs.torso) {
-      // 双肩机炮
-      [-1, 1].forEach((sx) => {
-        const gun = new THREE.Group();
-        gun.position.set(sx * 0.52, 0.94, 0.02);
-        refs.torso.add(gun);
-        addBox(gun, 0.34, 0.3, 0.44, 0, 0, 0, armor);
-        addBox(gun, 0.38, 0.08, 0.48, 0, 0.2, 0, gold);
-        [-0.085, 0, 0.085].forEach((bx) => {
-          addCyl(gun, 0.032, 0.52, bx, -0.06, 0.42, steel, Math.PI / 2);
-        });
-        addBox(gun, 0.3, 0.05, 0.06, 0, 0.08, 0.62, glow);
-        const mz = new THREE.Object3D();
-        mz.position.set(0, -0.06, 0.72);
-        gun.add(mz);
-        refs.miniMuzzles.push(mz);
-      });
-      // 背部特斯拉线圈
-      [-1, 1].forEach((sx) => {
-        const coil = new THREE.Group();
-        coil.position.set(sx * 0.3, 0.95, -0.52);
-        refs.torso.add(coil);
-        addCyl(coil, 0.1, 0.92, 0, 0.38, 0, dark);
-        [0.12, 0.38, 0.64].forEach((y, i) => {
-          const r = new THREE.Mesh(GEO.torus, i % 2 ? glowSoft : glow);
-          r.rotation.x = Math.PI / 2;
-          r.scale.set(0.14, 0.14, 0.14);
-          r.position.set(0, y, 0);
-          coil.add(r);
-        });
-        addCyl(coil, 0.05, 0.16, 0, 0.94, 0, glow);
-      });
-      // 胸口核心外环
-      const ring = new THREE.Mesh(GEO.ringLens, gold);
-      ring.scale.set(0.94, 0.94, 0.4);
-      ring.position.set(0, 0.62, 0.3);
-      refs.torso.add(ring);
+    if (refs.core && refs.core.material) {
+      refs.core.material.color.setHex(0x06222e);
+      refs.core.material.emissive.setHex(0x4fe3ff);
+      refs.core.material.emissiveIntensity = 2.4;
+      refs.core.scale.set(0.36, 0.36, 0.36);
     }
+
+    if (head) {
+      addBox(head, 0.66, 0.07, 0.06, 0, 0.28, 0.38, trim);
+      addBox(head, 0.5, 0.05, 0.04, 0, -0.16, 0.42, glow);
+    }
+
+    // 护腿装饰条（不重复包裹原有腿型）
+    ['legL', 'legR'].forEach((k) => {
+      const leg = refs[k];
+      if (!leg) return;
+      addBox(leg, 0.3, 0.1, 0.34, 0, -0.34, 0, trim);
+      addBox(leg, 0.28, 0.08, 0.32, 0, -0.7, 0.02, steel);
+    });
 
     fitModelHeight(g, 5.4);
     g.updateMatrixWorld(true);
@@ -3854,7 +3902,7 @@
       };
       const DESC_TITAN = {
         1: '泰坦监控人1.0全胜：身高 4.7m，装甲与核心全面超载。新增手炮远程轰击（H，冷却 3.6 秒，落点范围爆炸），以及可调高度的持续飞行（U 起飞/降落，双指上下滑调整高度 2.6–12m）；飞行中可用手炮，近战与核心锁定。',
-        2: '泰坦监控人3.0 王者归来：身高 5.4m，右臂换成重力枪、左臂升级为改进型轨道炮，双肩加装机炮、背部装特斯拉线圈。普攻双肩机炮扫射（飞行中照样开火），K 核心喷射、L 重力枪把前方敌人拽到面前、H 轨道炮贯穿直线、U 起降。'
+        2: '泰坦监控人3.0 王者归来（全新机体，不是战损形态）：身高 5.4m，右臂换成重力枪、左臂升级为改进型轨道炮，双肩加装机炮、背部装特斯拉线圈。普攻双肩机炮扫射（飞行中照样开火），K 核心喷射、L 重力枪把前方敌人拽到面前、H 轨道炮贯穿直线、U 起降。'
       };
       const DESC = role === 'speakerman' ? DESC_SPK : (role === 'titan10' ? DESC_TITAN : DESC_CAM);
       if (title) title.textContent = `进化：${next.name}`;
